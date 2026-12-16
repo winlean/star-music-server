@@ -1,0 +1,206 @@
+package com.zxhhyj.starmusic.api
+
+import com.zxhhyj.starmusic.auth.AuthError
+import com.zxhhyj.starmusic.auth.AuthService
+import com.zxhhyj.starmusic.library.DeliveryUrlFactory
+import com.zxhhyj.starmusic.library.LibraryService
+import com.zxhhyj.starmusic.library.Quota
+import com.zxhhyj.starmusic.library.Subscription
+import com.zxhhyj.starmusic.library.Track
+import com.zxhhyj.starmusic.library.TransferService
+import com.zxhhyj.starmusic.library.UsageRow
+import com.zxhhyj.music.protocol.music.PlaybackResponse
+import com.zxhhyj.music.protocol.music.QuotaDto
+import com.zxhhyj.music.protocol.music.TrackDto
+import com.zxhhyj.music.protocol.music.TrackListResponse
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.response.respond
+import io.ktor.server.routing.delete
+import io.ktor.server.routing.get
+import io.ktor.server.routing.route
+import io.ktor.server.routing.routing
+import kotlinx.serialization.Serializable
+
+/**
+ * 曲库 / 配额 / 订阅路由。
+ *
+ * 与 [authModule] 一样只依赖 ktor-server-core，可以直接用 test-host 跑集成测试。
+ * 鉴权是「Bearer 访问令牌 → userId」，令牌无状态（签名 + 过期），路由不查库。
+ */
+fun Application.libraryModule(
+    service: LibraryService,
+    auth: AuthService,
+    nowMillis: () -> Long,
+    today: () -> String,
+    /** 封面地址签发；为 null 时不返回封面字段。 */
+    coverUrls: (suspend (userId: String, trackId: String) -> String?)? = null,
+) {
+    installApiPlugins()
+
+    routing {
+        route("/api/v1") {
+            get("/tracks") {
+                val userId = call.requireUser(auth)
+                val (rows, next) = service.pageTracks(
+                    userId = userId,
+                    cursor = call.request.queryParameters["cursor"],
+                    limit = call.request.queryParameters["limit"]?.toIntOrNull(),
+                )
+                call.respond(TrackListResponse(rows.map { track -> track.toDto(coverUrls?.invoke(userId, track.id)) }, next))
+            }
+
+            get("/tracks/{id}") {
+                val userId = call.requireUser(auth)
+                val id = requireNotNull(call.parameters["id"]) { "missing id" }
+                val track = service.track(userId, id)
+                call.respond(track.toDto(coverUrls?.invoke(userId, track.id)))
+            }
+
+            delete("/tracks/{id}") {
+                val userId = call.requireUser(auth)
+                val id = requireNotNull(call.parameters["id"]) { "missing id" }
+                service.deleteTrack(userId, id, nowMillis())
+                call.respond(HttpStatusCode.NoContent)
+            }
+
+            get("/me/quota") {
+                val userId = call.requireUser(auth)
+                call.respond(service.quota(userId).toDto())
+            }
+
+            get("/me/usage") {
+                val userId = call.requireUser(auth)
+                val rows = service.usage(
+                    userId = userId,
+                    from = call.request.queryParameters["from"],
+                    to = call.request.queryParameters["to"],
+                    today = today(),
+                )
+                call.respond(com.zxhhyj.music.protocol.music.UsageResponse(rows.map { it.toDto() }))
+            }
+
+            get("/plans") {
+                call.respond(PlanListResponse(service.plans().map { it.toDto() }))
+            }
+
+            get("/subscription") {
+                val userId = call.requireUser(auth)
+                call.respond(SubscriptionResponse(service.subscription(userId)?.toDto()))
+            }
+        }
+    }
+}
+
+internal suspend fun io.ktor.server.application.ApplicationCall.requireUser(auth: AuthService): String {
+    val header = request.headers[HttpHeaders.Authorization] ?: throw AuthError.InvalidSession
+    val token = header.removePrefix("Bearer ").trim()
+    if (token.isEmpty() || token == header) throw AuthError.InvalidSession
+    return auth.authenticate(token)
+}
+
+internal suspend fun io.ktor.server.application.ApplicationCall.requireUser(authenticate: suspend (String) -> String): String {
+    val header = request.headers[HttpHeaders.Authorization] ?: throw AuthError.InvalidSession
+    val token = header.removePrefix("Bearer ").trim()
+    if (token.isEmpty() || token == header) throw AuthError.InvalidSession
+    return authenticate(token)
+}
+
+@Serializable
+data class PlanDto(
+    val code: String,
+    val name: String,
+    val priceCents: Int,
+    val quotaBytes: Long,
+    val trafficBytes: Long,
+    val maxDevices: Int,
+    val allowStream: Boolean,
+    val maxBitrate: Int,
+    val allowDownload: Boolean,
+)
+
+@Serializable
+data class PlanListResponse(val plans: List<PlanDto>)
+
+@Serializable
+data class SubscriptionResponse(val subscription: SubscriptionDto?)
+
+@Serializable
+data class SubscriptionDto(
+    val plan: String,
+    val startedAt: Long,
+    val expiresAt: Long,
+    val source: String,
+)
+
+internal fun Track.toDto(coverUrl: String? = null) = TrackDto(
+    id = id,
+    title = title,
+    artist = artist,
+    album = album,
+    durationMs = durationMs,
+    sizeBytes = sizeBytes,
+    mime = mime,
+    createdAt = createdAt,
+    coverUrl = coverUrl,
+)
+
+private fun Quota.toDto() = QuotaDto(quotaBytes, usedBytes, pendingBytes, remainingBytes)
+
+private fun UsageRow.toDto() = com.zxhhyj.music.protocol.music.UsageDto(day, bytesOut, bytesIn)
+
+private fun com.zxhhyj.starmusic.library.Plan.toDto() = PlanDto(
+    code = code,
+    name = name,
+    priceCents = priceCents,
+    quotaBytes = quotaBytes,
+    trafficBytes = trafficBytes,
+    maxDevices = maxDevices,
+    allowStream = allowStream,
+    maxBitrate = maxBitrate,
+    allowDownload = allowDownload,
+)
+
+private fun Subscription.toDto() = SubscriptionDto(plan, startedAt, expiresAt, source)
+
+/**
+ * 上传与播放路由。
+ *
+ * 权限判定在 `TransferService`（进而 `Entitlements`）里做，路由只负责把领域错误翻成状态码。
+ */
+fun Application.transferModule(
+    service: TransferService,
+    auth: AuthService,
+    monthStartDay: () -> String,
+    directDelivery: DeliveryUrlFactory? = null,
+) {
+    installApiPlugins()
+
+    routing {
+        route("/api/v1") {
+            get("/tracks/{id}/play") {
+                val userId = call.requireUser(auth)
+                val id = requireNotNull(call.parameters["id"]) { "missing id" }
+                val kbps = call.request.queryParameters["bitrate"]?.toIntOrNull() ?: 320
+                val delivery = if (directDelivery != null && call.request.queryParameters["delivery"] == "direct") {
+                    service.playUrlWithExpiry(userId, id, kbps, monthStartDay(), directDelivery)
+                } else {
+                    service.playUrlWithExpiry(userId, id, kbps, monthStartDay())
+                }
+                call.respond(PlaybackResponse(delivery.url, expiresAtEpochMs = delivery.expiresAtMillis))
+            }
+
+            get("/tracks/{id}/download") {
+                val userId = call.requireUser(auth)
+                val id = requireNotNull(call.parameters["id"]) { "missing id" }
+                val url = if (directDelivery != null && call.request.queryParameters["delivery"] == "direct") {
+                    service.downloadUrl(userId, id, monthStartDay(), directDelivery)
+                } else {
+                    service.downloadUrl(userId, id, monthStartDay())
+                }
+                call.respond(PlaybackResponse(url))
+            }
+        }
+    }
+}

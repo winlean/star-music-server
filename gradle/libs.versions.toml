@@ -1,0 +1,150 @@
+# Star Music 版本目录（唯一版本事实来源）
+#
+# 一份目录同时服务两套工具链：官方（Android/桌面/JVM）与鸿蒙（CPF fork）。
+# 这里只写「上游版本」；鸿蒙侧的 fork 后缀统一放在 gradle/ohos-forks.toml，
+# 由 app-ohos 构建在 settings 阶段派生，因此两端的上游版本在结构上必然一致。
+#
+# 依据：docs/versions-toolchain.md（含每个坐标的 maven-metadata 校验 URL）
+# 规则：全部使用「最新稳定正式版」；预发布版（alpha/beta/rc/M/dev）不写在这里。
+#
+# 说明：
+# - 组织统一决策（2026-12-16）：AGP 9.5.3 + Gradle 9.6.0。
+#   Kotlin 2.4.21 官方兼容矩阵中 AGP 上限为 9.3.x；升级后需在 CI 验证 KGP 兼容性，
+#   并确认当前 IDE 对 AGP 9.5 的识别情况。
+# - 受 fork 约束的依赖只能停在 CPF 已发布的档位：ktor 3.5.1、serialization 1.11.0、
+#   kotlinx-io 0.9.1、coil 3.5.0、sqlite 2.7.0。升级这些需要 CPF 先发新 fork。
+
+[versions]
+agp = "9.5.3"
+kotlin = "2.4.21"
+composeMultiplatform = "1.12.2"
+kotlinxCoroutines = "1.11.0"
+kotlinxSerialization = "1.11.0"
+kotlinxIo = "0.9.1"
+kotlinxBrowser = "0.6.1"
+androidxActivity = "1.13.0"
+androidxCore = "1.19.1"
+androidxLifecycle = "2.11.1"
+androidxMedia = "1.8.0"
+media3 = "1.11.1"
+sqlite = "2.7.0"
+okhttp = "5.5.1"
+coil = "3.5.0"
+androidxAnnotation = "1.11.0"
+# 导航：Navigation 3。官方侧 runtime 用 Google 坐标、ui 用 JetBrains CMP 坐标；
+# 鸿蒙侧 runtime+ui 都走 CPF 重建版（同包名，由派生目录换版本）。
+navigation3 = "1.2.0"
+navigation3Runtime = "1.2.2"
+jetbrainsLifecycle = "2.11.0"
+# DI：Koin（官方 Maven Central 坐标；鸿蒙用 CPF 重建版）
+koin = "4.1.1"
+androidxStartup = "1.2.0"
+androidCompileSdk = "37"
+androidMinSdk = "30"
+androidTargetSdk = "36"
+# storm 已拆为独立仓库，坐标发布在 CNB Maven；鸿蒙侧是 -ohos 后缀的 artifactId，版本号相同。
+storm = "1.0.0-alpha03"
+# 驱动 SPI / 方言 / sqlx4k 驱动与 storm 统一使用最新已发布版本。
+storm-spi = "1.0.0-alpha03"
+ktor = "3.5.1"
+# Kotlin/Native 服务端的 SQL 驱动（无 JDBC）。
+# 停在 1.18.0：1.19.0 依赖 kotlinx-io 0.9.3，而 OHOS CPF fork 当前最高为 0.9.1。
+sqlx4k = "1.18.0"
+# Compose 的 Skiko 原生归档：鸿蒙侧要用 CPF 重编的版本，上游版本与 fork 分离存储。
+skiko = "0.150.2"
+# star-ui 的 OpenHarmony 制品（star-ui v1.1.0 起发布到 CNB Maven）
+starUi = "1.1.0"
+# 桥接 SDK：通过 sdk-v* 独立标签发布到 CNB Maven。
+starMusicSdk = "0.1.2"
+
+[libraries]
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
+kotlinx-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "kotlinxSerialization" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+kotlinx-io = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinxIo" }
+kotlinx-browser = { module = "org.jetbrains.kotlinx:kotlinx-browser", version.ref = "kotlinxBrowser" }
+androidx-annotation = { module = "androidx.annotation:annotation", version.ref = "androidxAnnotation" }
+androidx-startup = { module = "androidx.startup:startup-runtime", version.ref = "androidxStartup" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivity" }
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
+androidx-lifecycle-service = { module = "androidx.lifecycle:lifecycle-service", version.ref = "androidxLifecycle" }
+androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "androidxLifecycle" }
+androidx-media = { module = "androidx.media:media", version.ref = "androidxMedia" }
+androidx-media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }
+androidx-sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqlite" }
+androidx-sqlite-bundled-jvm = { module = "androidx.sqlite:sqlite-bundled-jvm", version.ref = "sqlite" }
+
+# Storm ORM（独立仓库发布）：官方侧普通坐标，鸿蒙侧 -ohos 后缀的 artifactId，版本相同。
+storm-core = { module = "com.zxhhyj:storm-core", version.ref = "storm" }
+storm-driver-androidx-sqlite = { module = "com.zxhhyj:storm-driver-androidx-sqlite", version.ref = "storm" }
+storm-driver-sqljs = { module = "com.zxhhyj:storm-driver-sqljs", version.ref = "storm" }
+storm-core-ohos = { module = "com.zxhhyj:storm-core-ohos", version.ref = "storm" }
+storm-driver-ohos = { module = "com.zxhhyj:storm-driver-ohos", version.ref = "storm" }
+storm-core-spi = { module = "com.zxhhyj:storm-core", version.ref = "storm-spi" }
+storm-dialect-postgresql = { module = "com.zxhhyj:storm-dialect-postgresql", version.ref = "storm-spi" }
+storm-driver-sqlx4k = { module = "com.zxhhyj:storm-driver-sqlx4k", version.ref = "storm-spi" }
+
+# Star Music 桥接 SDK（版本化 Maven 制品）
+star-music-protocol = { module = "com.zxhhyj:star-music-protocol", version.ref = "starMusicSdk" }
+star-music-sdk = { module = "com.zxhhyj:star-music-sdk", version.ref = "starMusicSdk" }
+star-music-protocol-ohos = { module = "com.zxhhyj:star-music-protocol-ohos", version.ref = "starMusicSdk" }
+star-music-sdk-ohos = { module = "com.zxhhyj:star-music-sdk-ohos", version.ref = "starMusicSdk" }
+
+# Star UI 的 OpenHarmony 制品；Android / JVM / wasmJs 仍以同仓库源码方式引入。
+star-ui-compose-ohos = { module = "com.zxhhyj:star-ui-compose-ohos", version.ref = "starUi" }
+
+okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
+coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
+coil-network-ktor3 = { module = "io.coil-kt.coil3:coil-network-ktor3", version.ref = "coil" }
+kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
+
+# Navigation 3 / lifecycle / Koin：官方坐标。
+androidx-navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "navigation3Runtime" }
+jetbrains-navigation3-ui = { module = "org.jetbrains.androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
+jetbrains-lifecycle-viewmodel-navigation3 = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-navigation3", version.ref = "jetbrainsLifecycle" }
+jetbrains-lifecycle-viewmodel-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "jetbrainsLifecycle" }
+jetbrains-lifecycle-viewmodel = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel", version.ref = "jetbrainsLifecycle" }
+koin-core = { module = "io.insert-koin:koin-core", version.ref = "koin" }
+
+# 鸿蒙侧同包名的 CPF 重建坐标（与上面官方坐标并存，各自被对应的构建文件引用）。
+cpf-navigation3-runtime = { module = "org.jetbrains.androidx.navigation3:navigation3-runtime", version.ref = "navigation3" }
+cpf-navigation3-ui = { module = "org.jetbrains.androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
+cpf-lifecycle-viewmodel-navigation3 = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-navigation3", version.ref = "jetbrainsLifecycle" }
+cpf-lifecycle-viewmodel-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "jetbrainsLifecycle" }
+cpf-lifecycle-viewmodel = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel", version.ref = "jetbrainsLifecycle" }
+cpf-koin-core = { module = "io.insert-koin:koin-core", version.ref = "koin" }
+
+ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
+ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
+ktor-client-auth = { module = "io.ktor:ktor-client-auth", version.ref = "ktor" }
+ktor-client-logging = { module = "io.ktor:ktor-client-logging", version.ref = "ktor" }
+ktor-sse = { module = "io.ktor:ktor-sse", version.ref = "ktor" }
+ktor-client-curl-ohos = { module = "io.ktor:ktor-client-curl", version.ref = "ktor" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+ktor-client-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
+ktor-client-curl = { module = "io.ktor:ktor-client-curl", version.ref = "ktor" }
+ktor-client-js = { module = "io.ktor:ktor-client-js", version.ref = "ktor" }
+ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+
+# ---- 后端服务 / Backend service (:api + :server-native) ----
+ktor-server-core = { module = "io.ktor:ktor-server-core", version.ref = "ktor" }
+ktor-server-cio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
+ktor-server-content-negotiation = { module = "io.ktor:ktor-server-content-negotiation", version.ref = "ktor" }
+ktor-server-status-pages = { module = "io.ktor:ktor-server-status-pages", version.ref = "ktor" }
+ktor-server-test-host = { module = "io.ktor:ktor-server-test-host", version.ref = "ktor" }
+sqlx4k-postgres = { module = "io.github.smyrgeorge:sqlx4k-postgres", version.ref = "sqlx4k" }
+
+# 适配版独有：K/N sharedLib 的符号导出成 C API 头文件（libkn_api.h）
+compose-multiplatform-export = { module = "org.jetbrains.compose.export:export", version.ref = "composeMultiplatform" }
+
+[plugins]
+androidApplication = { id = "com.android.application", version.ref = "agp" }
+androidLibrary = { id = "com.android.library", version.ref = "agp" }
+androidKotlinMultiplatformLibrary = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
+kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
+composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlinSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

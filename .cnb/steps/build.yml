@@ -1,0 +1,97 @@
+.step-build-kotlin-native:
+  name: Set up Kotlin/Native
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    : "${KONAN_DATA_DIR:?KONAN_DATA_DIR is required}"
+    mkdir -p "$KONAN_DATA_DIR"
+    find_konan_home() {
+        find "$KONAN_DATA_DIR" -maxdepth 1 -type d -name 'kotlin-native-prebuilt-linux-x86_64-*' 2>/dev/null | sort | tail -n 1
+    }
+    konan_home="$(find_konan_home)"
+    if [[ ! -d "$konan_home/konan" ]]; then
+        # Cold cache only: let Gradle fetch the compiler once. Warm caches reuse it.
+        gradle=${CI_GRADLE:?Gradle preparation stage is required}
+        gradle_args=(--no-daemon --console=plain
+            --max-workers="${GRADLE_MAX_WORKERS:?}"
+            -Dorg.gradle.jvmargs="${GRADLE_JVMARGS:?}"
+            -Dkotlin.daemon.jvmargs="${KOTLIN_DAEMON_JVMARGS:?}")
+        "$gradle" "${gradle_args[@]}" -PwithServerNative=true :server-native:downloadKotlinNativeDistribution
+        konan_home="$(find_konan_home)"
+    fi
+    [[ -d "$konan_home/konan" ]] || {
+        printf 'Kotlin/Native distribution not found under %s\n' "$KONAN_DATA_DIR" >&2
+        exit 1
+    }
+    props="$konan_home/konan/konan.properties"
+    deps_url="$(sed -n 's/^dependenciesUrl[[:space:]]*=[[:space:]]*//p' "$props" | head -n 1)"
+    dep="$(sed -n 's/^toolchainDependency\.linux_x64[[:space:]]*=[[:space:]]*//p' "$props" | head -n 1)"
+    [[ -n "$deps_url" && -n "$dep" ]] || {
+        printf 'Cannot resolve linux_x64 toolchain from %s\n' "$props" >&2
+        exit 1
+    }
+    mkdir -p "$KONAN_DATA_DIR/dependencies"
+    if [[ ! -d "$KONAN_DATA_DIR/dependencies/$dep" ]]; then
+        archive="$(mktemp)"
+        curl -fsSL --retry 2 --connect-timeout 30 --max-time 900 -o "$archive" "$deps_url/$dep.tar.gz"
+        tar -xzf "$archive" -C "$KONAN_DATA_DIR/dependencies"
+        rm -f "$archive"
+    fi
+    echo "Kotlin/Native linux_x64 GCC toolchain ready (cache: $KONAN_DATA_DIR)"
+    BASH_STEP
+  timeout: 60m
+
+.step-build-taglib:
+  name: Build TagLib bridge
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    : "${KONAN_DATA_DIR:?KONAN_DATA_DIR is required}"
+    toolchain="$(find "$KONAN_DATA_DIR/dependencies" -maxdepth 1 -type d \
+        -name 'x86_64-unknown-linux-gnu-gcc-*' | sort | tail -n 1)"
+    [[ -n "$toolchain" ]] || {
+        printf 'Kotlin/Native Linux toolchain not found in %s/dependencies\n' "$KONAN_DATA_DIR" >&2
+        exit 1
+    }
+    sysroot="$toolchain/x86_64-unknown-linux-gnu/sysroot"
+    [[ -d "$sysroot" ]] || { printf 'Missing target sysroot: %s\n' "$sysroot" >&2; exit 1; }
+    printf 'Building TagLib with %s\n' "$toolchain"
+    cmake -S taglib/native -B build/taglib-ci -G "Unix Makefiles" \
+        -DSTAR_TAGLIB_JNI=OFF -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_COMPILER="$toolchain/bin/x86_64-unknown-linux-gnu-gcc" \
+        -DCMAKE_CXX_COMPILER="$toolchain/bin/x86_64-unknown-linux-gnu-g++" \
+        -DCMAKE_SYSROOT="$sysroot" \
+        -DCMAKE_FIND_ROOT_PATH="$sysroot" \
+        -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
+        -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
+        -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY
+    cmake --build build/taglib-ci --target taglib_bridge_core -j"$(nproc)"
+    BASH_STEP
+  timeout: 60m
+
+.step-build:
+  name: Build server
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    gradle=${CI_GRADLE:?Gradle preparation stage is required}
+    gradle_args=(--no-daemon --console=plain --parallel --build-cache
+        --max-workers="${GRADLE_MAX_WORKERS:?}"
+        -Dorg.gradle.jvmargs="${GRADLE_JVMARGS:?}"
+        -Dkotlin.daemon.jvmargs="${KOTLIN_DAEMON_JVMARGS:?}")
+    binary=server-native/build/bin/linuxX64/releaseExecutable/star-music-server.kexe
+    rm -f "$binary"
+    set +e
+    "$gradle" "${gradle_args[@]}" --continue :server-native:linkReleaseExecutableLinuxX64
+    status=$?
+    set -e
+    if [[ ! -s "$binary" ]]; then
+        printf 'Build output missing: %s (Gradle exit %s)\n' "$binary" "$status" >&2
+        exit "${status:-1}"
+    fi
+    if [[ "$status" -ne 0 ]]; then
+        printf 'warning: Gradle exited %s after writing the server binary\n' "$status" >&2
+    fi
+    ls -l "$binary"
+    BASH_STEP
+  timeout: 180m

@@ -1,0 +1,155 @@
+# 单机部署：postgres + migrate + api + data + worker + caddy
+#
+# 用法：
+#   cp .env.example .env    # 填密钥
+#   docker compose up -d
+#
+# migrate / api / data / worker 共用一个镜像（api.Dockerfile），靠 ROLE 环境变量区分职责。
+
+name: starmusic
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${PG_DB:-starmusic}
+      POSTGRES_USER: ${PG_USER:-starmusic}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../docs/db/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-starmusic} -d ${PG_DB:-starmusic}"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    # 4G 机器上给 PG 设上限，避免和应用抢内存
+    command: >
+      postgres
+      -c shared_buffers=256MB
+      -c work_mem=4MB
+      -c max_connections=50
+      -c effective_cache_size=1GB
+
+  migrate:
+    image: starmusic/server:${TAG:-dev}
+    environment:
+      ROLE: migrate
+      DATABASE_URL: postgresql://${PG_USER:-starmusic}:${PG_PASSWORD}@postgres:5432/${PG_DB:-starmusic}
+      # Config 默认用户是 postgres；必须显式给出，否则连不上 ${PG_USER} 角色
+      DATABASE_USER: ${PG_USER:-starmusic}
+      DATABASE_PASSWORD: ${PG_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  api:
+    image: starmusic/server:${TAG:-dev}
+    environment:
+      ROLE: api
+      STAR_PORT: "8081"
+      DATABASE_URL: postgresql://${PG_USER:-starmusic}:${PG_PASSWORD}@postgres:5432/${PG_DB:-starmusic}
+      # Config 默认用户是 postgres；必须显式给出，否则连不上 ${PG_USER} 角色
+      DATABASE_USER: ${PG_USER:-starmusic}
+      DATABASE_PASSWORD: ${PG_PASSWORD}
+      APP_BASE_URL: https://${API_DOMAIN:?set API_DOMAIN in .env}
+      COS_BUCKET: ${COS_BUCKET:?}
+      COS_REGION: ${COS_REGION:?}
+      COS_SECRET_ID: ${COS_SECRET_ID:?}
+      COS_SECRET_KEY: ${COS_SECRET_KEY:?}
+      # 取流票据的签名密钥，同时也是访问令牌的密钥来源；短于 32 字符会回退到开发默认值并告警
+      PLAY_SIGN_SECRET: ${PLAY_SIGN_SECRET:?}
+      # 首次启动创建管理员；已有管理员时忽略（绝不覆盖密码）
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
+      # 设备数限制当前不启用：只记录设备，不拦截登录
+      DEVICE_LIMIT_ENABLED: ${DEVICE_LIMIT_ENABLED:-false}
+      TENCENT_SECRET_ID: ${TENCENT_SECRET_ID:?}
+      TENCENT_SECRET_KEY: ${TENCENT_SECRET_KEY:?}
+      TENCENT_SES_FROM: ${TENCENT_SES_FROM:?}
+      TENCENT_SES_REGION: ${TENCENT_SES_REGION:-ap-guangzhou}
+      TENCENT_SES_FROM_ALIAS: ${TENCENT_SES_FROM_ALIAS:-Star Music}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  data:
+    image: starmusic/server:${TAG:-dev}
+    environment:
+      ROLE: data
+      STAR_PORT: "8082"
+      DATABASE_URL: postgresql://${PG_USER:-starmusic}:${PG_PASSWORD}@postgres:5432/${PG_DB:-starmusic}
+      # Config 默认用户是 postgres；必须显式给出，否则连不上 ${PG_USER} 角色
+      DATABASE_USER: ${PG_USER:-starmusic}
+      DATABASE_PASSWORD: ${PG_PASSWORD}
+      APP_BASE_URL: https://${API_DOMAIN:?set API_DOMAIN in .env}
+      COS_BUCKET: ${COS_BUCKET:?}
+      COS_REGION: ${COS_REGION:?}
+      COS_SECRET_ID: ${COS_SECRET_ID:?}
+      COS_SECRET_KEY: ${COS_SECRET_KEY:?}
+      PLAY_SIGN_SECRET: ${PLAY_SIGN_SECRET:?}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          test "$$(curl -s -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:8082/api/v1/stream)" = 403 &&
+          test "$$(curl -s -o /dev/null -w '%{http_code}' -m 5 -H 'Content-Type: audio/mpeg' --data-binary '' http://127.0.0.1:8082/api/v1/uploads)" = 401
+      interval: 30s
+      timeout: 12s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # worker 与 api 同镜像、同代码，只跑后台任务（对账/清理/备份）。
+  worker:
+    image: starmusic/server:${TAG:-dev}
+    environment:
+      ROLE: worker
+      DATABASE_URL: postgresql://${PG_USER:-starmusic}:${PG_PASSWORD}@postgres:5432/${PG_DB:-starmusic}
+      # Config 默认用户是 postgres；必须显式给出，否则连不上 ${PG_USER} 角色
+      DATABASE_USER: ${PG_USER:-starmusic}
+      DATABASE_PASSWORD: ${PG_PASSWORD}
+      COS_BUCKET: ${COS_BUCKET:?}
+      COS_REGION: ${COS_REGION:?}
+      COS_SECRET_ID: ${COS_SECRET_ID:?}
+      COS_SECRET_KEY: ${COS_SECRET_KEY:?}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+      - ./dist/admin:/srv/admin:ro
+    depends_on:
+      - api
+      - data
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

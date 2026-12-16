@@ -1,0 +1,58 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+/app-android/release/
+
+# ---- 构建产物（所有模块，不只是根项目）----
+**/build/
+# FFmpeg Gradle outputs are separate from its native artifacts.
+/ffmpeg/build-gradle/
+
+# ---- 本机沙箱用的 Gradle / Kotlin 缓存（体积大，不入库）----
+/.kotlin/
+/.gradle-home/
+/.gradle-ohos/
+/.konan/
+/.konan-ohos/
+
+# ---- 迁移期的探测工程 / 日志（见 docs/build-env.md）----
+/_probe/
+
+# ---- 鸿蒙构建产物 ----
+/app-ohos/entry/libs/
+/app-ohos/entry/src/main/cpp/include/
+/app-ohos/entry/src/main/resources/rawfile/composeResources/
+/app-ohos/oh_modules/
+/app-ohos/entry/oh_modules/
+/app-ohos/.hvigor/
+/app-ohos/local.properties
+
+# 构建/调试临时日志
+/*.log
+
+# JVM/konanc 崩溃日志
+hs_err_pid*.log
+
+# ---- wasmJs（管理后台）的 yarn 缓存与锁文件，构建机自动生成 ----
+/kotlin-js-store/
+
+# ---- K/N 依赖缓存（体积大，不入库）----
+/.konan-data/
+
+# ---- nix 评测/下载缓存（体积大，不入库）----
+/.nix-cache/
+
+# ---- Web/原生构建使用的隔离用户目录（Kotlin/Yarn 缓存）----
+/.home/

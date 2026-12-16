@@ -1,0 +1,30 @@
+include:
+  - https://cnb.cool/zxhhyj.com/ci-templates/-/blob/main/java.yml
+  - https://cnb.cool/zxhhyj.com/ci-templates/-/blob/main/maven.yml
+  - .cnb/steps/build.yml
+
+main:
+  push:
+    - name: build
+      runner: !reference [.cnb-runner-large]
+      env:
+        GRADLE_USER_HOME: /root/.gradle
+        CI_GRADLE: !reference [.cnb-gradle-command]
+        CI_MAVEN_PUBLIC_URL: !reference [.cnb-maven-public-url]
+        CI_APT_PACKAGES: cmake g++ make zlib1g-dev libcurl4-openssl-dev libssl-dev pkg-config zstd
+        GRADLE_MAX_WORKERS: "8"
+        GRADLE_JVMARGS: -Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
+        KOTLIN_DAEMON_JVMARGS: -Xmx2g -XX:MaxMetaspaceSize=768m
+        KONAN_DATA_DIR: /root/.gradle/caches/ci/konan/linux
+      docker:
+        image: !reference [.cnb-image-jdk25]
+        volumes:
+          - /root/.gradle:copy-on-write
+          - /root/.m2:copy-on-write
+      stages:
+        - !reference [.cnb-prepare-system]
+        - !reference [.cnb-prepare-gradle]
+        - !reference [.cnb-prepare-maven]
+        - !reference [.step-build-kotlin-native]
+        - !reference [.step-build-taglib]
+        - !reference [.step-build]

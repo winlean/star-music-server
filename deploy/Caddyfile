@@ -1,0 +1,75 @@
+# Caddy：TLS 自动签发 + 反向代理
+#
+# 依赖环境变量 API_DOMAIN / ADMIN_DOMAIN（compose 从 .env 注入）。
+# 注意：同一域名不要在多台机器上同时跑 HTTP-01 自动签，只有一台能拿到证书。
+# 多机部署时改用 DNS-01，或把证书文件挂载进来。
+
+{$API_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# 健康检查不写日志，避免刷屏
+	@health path /api/health
+	log_skip @health
+
+	@data path /api/v1/stream /api/v1/uploads
+	handle @data {
+		reverse_proxy data:8082 {
+			flush_interval -1
+			transport http {
+				read_timeout 10m
+				write_timeout 10m
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy api:8081
+	}
+}
+
+{$ADMIN_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Robots-Tag "noindex, nofollow"
+		Cache-Control "no-store"
+		-Server
+	}
+
+	# 大文件请求走数据面，其余 API 与管理后台同域反代。
+	@data path /api/v1/stream /api/v1/uploads
+	handle @data {
+		reverse_proxy data:8082 {
+			flush_interval -1
+			transport http {
+				read_timeout 10m
+				write_timeout 10m
+			}
+		}
+	}
+
+	@control {
+		path /api/*
+		not path /api/v1/stream /api/v1/uploads
+	}
+	handle @control {
+		reverse_proxy api:8081
+	}
+
+	handle {
+		root * /srv/admin
+		try_files {path} /index.html
+		@wasm path *.wasm
+		header @wasm Content-Type application/wasm
+		file_server
+	}
+}
