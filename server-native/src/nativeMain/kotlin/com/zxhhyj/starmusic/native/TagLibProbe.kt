@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalForeignApi::class, ExperimentalEncodingApi::class)
+@file:OptIn(ExperimentalForeignApi::class)
 
 package com.zxhhyj.starmusic.native
 
@@ -6,20 +6,13 @@ import com.zxhhyj.starmusic.library.AudioProbe
 import com.zxhhyj.starmusic.library.AudioTags
 import com.zxhhyj.starmusic.library.ProbedAudio
 import com.zxhhyj.starmusic.storage.ObjectReader
-import com.zxhhyj.taglib.cinterop.taglib_bridge_free
-import com.zxhhyj.taglib.cinterop.taglib_bridge_read_path
+import com.zxhhyj.taglib.TagLib
+import com.zxhhyj.taglib.TagLibInput
 import io.ktor.utils.io.readAvailable
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.usePinned
-import kotlinx.cinterop.toKString
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.random.Random
 import platform.posix.O_CREAT
 import platform.posix.O_EXCL
@@ -53,16 +46,30 @@ internal object TagLibProbe {
         }
     }
 
-    private fun readTags(path: String): AudioTags? {
-        val raw = taglib_bridge_read_path(path) ?: return null
-        val json = try {
-            Json.parseToJsonElement(raw.toKString()).jsonObject
+    private suspend fun readTags(path: String): AudioTags? {
+        if (!TagLib.available) return null
+        return try {
+            val metadata = TagLib.read(
+                TagLibInput(fileName = path.substringAfterLast('/'), path = path)
+            ) ?: return null
+            val tags = AudioTags(
+                title = metadata.title?.takeIf { it.isNotBlank() },
+                artist = metadata.artist?.takeIf { it.isNotBlank() },
+                album = metadata.album?.takeIf { it.isNotBlank() },
+                coverBytes = metadata.coverBytes,
+                coverMime = metadata.coverMimeType,
+                durationMs = metadata.durationMs?.takeIf { it > 0 },
+                lyrics = metadata.lyrics?.takeIf { it.isNotBlank() },
+            )
+            if (tags.title == null && tags.artist == null && tags.album == null &&
+                tags.coverBytes == null && tags.durationMs == null && tags.lyrics == null) {
+                null
+            } else {
+                tags
+            }
         } catch (_: Exception) {
-            return null
-        } finally {
-            taglib_bridge_free(raw)
+            null
         }
-        return json.toAudioTags()
     }
 
     private suspend fun downloadToTemp(reader: ObjectReader, objectKey: String): String? {
@@ -111,29 +118,3 @@ internal object TagLibProbe {
         }
     }
 }
-
-private fun JsonObject.toAudioTags(): AudioTags? {
-    val title = textOrNull("title")
-    val artist = textOrNull("artist")
-    val album = textOrNull("album")
-    val lyrics = textOrNull("lyrics")
-    val coverBase64 = textOrNull("coverBase64")
-    val coverBytes = coverBase64?.let { runCatching { Base64.decode(it) }.getOrNull() }
-    val coverMime = textOrNull("coverMime")
-    val durationMs = this["durationMs"]?.jsonPrimitive?.content?.toLongOrNull()?.takeIf { it > 0 }
-    if (title == null && artist == null && album == null && lyrics == null && coverBytes == null && durationMs == null) {
-        return null
-    }
-    return AudioTags(
-        title = title,
-        artist = artist,
-        album = album,
-        coverBytes = coverBytes,
-        coverMime = coverMime,
-        durationMs = durationMs,
-        lyrics = lyrics,
-    )
-}
-
-private fun JsonObject.textOrNull(key: String): String? =
-    this[key]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }

@@ -1,7 +1,0 @@
-# 官方 TagLib 的 C 桥（源码在 taglib/native/vendor/taglib）。
-# 静态库由 CMake 预先构建到 build/taglib-ci/lib，链接时由 Gradle 目标解析。
-headers = taglib_bridge.h
-package = com.zxhhyj.taglib.cinterop
-staticLibraries = libtaglib_bridge_core.a libtag.a
-# CI 里由 CMake 输出到工程根的 build/taglib-ci/lib；Gradle 以 server-native 为工作目录执行 cinterop。
-libraryPaths = ../build/taglib-ci/lib

@@ -54,6 +54,8 @@ sqlx4k = "1.18.0"
 skiko = "0.150.2"
 # star-ui 的 OpenHarmony 制品（star-ui v1.1.0 起发布到 CNB Maven）
 starUi = "1.1.0"
+# 独立发布的 TagLib KMP 制品。
+taglibVersion = "1.0.0-alpha01"
 # 桥接 SDK：通过 sdk-v* 独立标签发布到 CNB Maven。
 starMusicSdk = "0.1.2"
 
@@ -142,6 +144,8 @@ sqlx4k-postgres = { module = "io.github.smyrgeorge:sqlx4k-postgres", version.ref
 # 适配版独有：K/N sharedLib 的符号导出成 C API 头文件（libkn_api.h）
 compose-multiplatform-export = { module = "org.jetbrains.compose.export:export", version.ref = "composeMultiplatform" }
 
+taglib = { module = "com.zxhhyj:taglib", version.ref = "taglibVersion" }
+
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
 androidLibrary = { id = "com.android.library", version.ref = "agp" }
@@ -150,3 +154,4 @@ kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref =
 composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
 composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlinSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+

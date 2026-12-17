@@ -1,8 +1,6 @@
 // Star Music 服务端（Kotlin/Native）。
 //
 // 依赖 Ktor CIO + sqlx4k（PostgreSQL 驱动）。CIO 是纯 Kotlin 实现，Native 上只有它可用。
-import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
-
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.kotlinSerialization)
@@ -24,22 +22,10 @@ kotlin {
 
     // 部署目标
     linuxX64 {
-        compilations.getByName("main").cinterops.create("startaglib") {
-            defFile(project.file("src/nativeMain/cinterop/startaglib.def"))
-            includeDirs(project.file("../taglib/native"))
-        }
         binaries {
             executable {
                 entryPoint = "com.zxhhyj.starmusic.native.main"
                 baseName = "star-music-server"
-                // cinterop 生成的是 -nopack 的 klib，静态库不会被打包进去，
-                // 需要在最终链接时显式带上 CMake 构建的 TagLib 与 zlib。
-                linkerOpts(
-                    "-L${project.rootDir.resolve("build/taglib-ci/lib")}",
-                    "-ltaglib_bridge_core",
-                    "-ltag",
-                    "-lz",
-                )
             }
         }
     }
@@ -86,6 +72,7 @@ kotlin {
         }
         nativeMain.dependencies {
             implementation(libs.ktor.client.curl)
+            implementation(libs.taglib)
         }
     }
 }
