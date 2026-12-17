@@ -68,7 +68,7 @@ main:
         ANDROID_HOME: !reference [.cnb-android-home]
         CI_ANDROID_COMPILE_SDK_KEY: androidCompileSdk
         CI_ANDROID_BUILD_TOOLS: "37.0.0"
-        CI_APT_PACKAGES: cmake g++ make zlib1g-dev libcurl4-openssl-dev libssl-dev pkg-config zstd libatomic1
+        CI_APT_PACKAGES: cmake g++ make zlib1g-dev libcurl4-openssl-dev libssl-dev pkg-config zstd libatomic1 openssh-client
         GRADLE_MAX_WORKERS: "8"
         GRADLE_JVMARGS: -Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
         KOTLIN_DAEMON_JVMARGS: -Xmx2g -XX:MaxMetaspaceSize=768m
@@ -121,7 +121,7 @@ main:
         ANDROID_HOME: !reference [.cnb-android-home]
         CI_ANDROID_COMPILE_SDK_KEY: androidCompileSdk
         CI_ANDROID_BUILD_TOOLS: "37.0.0"
-        CI_APT_PACKAGES: cmake g++ make zlib1g-dev libcurl4-openssl-dev libssl-dev pkg-config zstd libatomic1
+        CI_APT_PACKAGES: cmake g++ make zlib1g-dev libcurl4-openssl-dev libssl-dev pkg-config zstd libatomic1 openssh-client
         GRADLE_MAX_WORKERS: "8"
         GRADLE_JVMARGS: -Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
         KOTLIN_DAEMON_JVMARGS: -Xmx2g -XX:MaxMetaspaceSize=768m
