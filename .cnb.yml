@@ -26,6 +26,7 @@ main:
         - !reference [.cnb-prepare-system]
         - !reference [.cnb-prepare-gradle]
         - !reference [.cnb-prepare-maven]
+        - !reference [.cnb-prepare-android]
         - !reference [.step-build-kotlin-native]
         - !reference [.step-build-taglib]
         - !reference [.step-build]
