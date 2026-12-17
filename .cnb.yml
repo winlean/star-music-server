@@ -76,7 +76,7 @@ main:
         npm_config_registry: https://mirrors.cloud.tencent.com/npm/
         YARN_REGISTRY: https://mirrors.cloud.tencent.com/npm/
         CLIENT_REPO_URL: https://cnb.cool/zxhhyj.com/star-music-client.git
-        CLIENT_TAG: client-v0.1.2
+        CLIENT_TAG: client-v0.1.3
       docker:
         image: !reference [.cnb-image-jdk25]
         volumes:
@@ -128,7 +128,7 @@ main:
         npm_config_registry: https://mirrors.cloud.tencent.com/npm/
         YARN_REGISTRY: https://mirrors.cloud.tencent.com/npm/
         CLIENT_REPO_URL: https://cnb.cool/zxhhyj.com/star-music-client.git
-        CLIENT_TAG: client-v0.1.2
+        CLIENT_TAG: client-v0.1.3
       docker:
         image: !reference [.cnb-image-jdk25]
         volumes:
