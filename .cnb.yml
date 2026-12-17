@@ -106,3 +106,56 @@ main:
               - ./build/release/star-music-server-*.kexe
               - ./build/release/SHA256SUMS
         - !reference [.step-deploy]
+
+"v*":
+  tag_push:
+    - name: release
+      runner: !reference [.cnb-runner-large]
+      imports:
+        - https://cnb.cool/zxhhyj.com/star-music-secrets/-/blob/main/env.yml
+      env:
+        GRADLE_USER_HOME: /root/.gradle
+        CI_GRADLE: !reference [.cnb-gradle-command]
+        CI_MAVEN_PUBLIC_URL: !reference [.cnb-maven-public-url]
+        ANDROID_HOME: !reference [.cnb-android-home]
+        CI_ANDROID_COMPILE_SDK_KEY: androidCompileSdk
+        CI_ANDROID_BUILD_TOOLS: "37.0.0"
+        CI_APT_PACKAGES: cmake g++ make zlib1g-dev libcurl4-openssl-dev libssl-dev pkg-config zstd libatomic1
+        GRADLE_MAX_WORKERS: "8"
+        GRADLE_JVMARGS: -Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
+        KOTLIN_DAEMON_JVMARGS: -Xmx2g -XX:MaxMetaspaceSize=768m
+        KONAN_DATA_DIR: /root/.gradle/caches/ci/konan/linux
+        YARN_CACHE_FOLDER: /root/.gradle/caches/ci/yarn
+        npm_config_registry: https://mirrors.cloud.tencent.com/npm/
+        YARN_REGISTRY: https://mirrors.cloud.tencent.com/npm/
+        CLIENT_REPO_URL: https://cnb.cool/zxhhyj.com/star-music-client.git
+        CLIENT_TAG: client-v0.1.2
+      docker:
+        image: !reference [.cnb-image-jdk25]
+        volumes:
+          - /root/.gradle:copy-on-write
+          - /root/.m2:copy-on-write
+      stages:
+        - !reference [.cnb-prepare-system]
+        - !reference [.cnb-prepare-gradle]
+        - !reference [.cnb-prepare-maven]
+        - !reference [.cnb-prepare-android]
+        - !reference [.step-build-kotlin-native]
+        - !reference [.step-build-taglib]
+        - !reference [.step-build]
+        - !reference [.step-build-admin]
+        - !reference [.step-build-client-web]
+        - !reference [.step-package]
+        - name: Create release
+          type: git:release
+          options:
+            descriptionFromFile: build/release/RELEASE.md
+        - name: Upload release artifacts
+          image: cnbcool/attachments:latest
+          settings:
+            type: UPLOAD
+            attachments:
+              - ./build/release/star-music-*.tar.zst
+              - ./build/release/star-music-server-*.kexe
+              - ./build/release/SHA256SUMS
+        - !reference [.step-deploy]
