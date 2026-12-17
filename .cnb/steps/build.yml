@@ -109,3 +109,82 @@
     "$gradle" "${gradle_args[@]}" :admin:wasmJsBrowserDistribution
     BASH_STEP
   timeout: 120m
+
+.step-build-client-web:
+  name: Build client Web
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    : "${CLIENT_TAG:?CLIENT_TAG is required}"
+    : "${CLIENT_REPO_URL:?CLIENT_REPO_URL is required}"
+    rm -rf client-src
+    git clone --depth 1 --branch "$CLIENT_TAG" "$CLIENT_REPO_URL" client-src
+    (
+        cd client-src
+        ./gradlew --no-daemon --console=plain --parallel --build-cache \
+            --max-workers="${GRADLE_MAX_WORKERS:?}" \
+            -Dorg.gradle.jvmargs="${GRADLE_JVMARGS:?}" \
+            -Dkotlin.daemon.jvmargs="${KOTLIN_DAEMON_JVMARGS:?}" \
+            :app-wasm:wasmJsBrowserDistribution
+    )
+    rm -rf app-wasm/build/dist/wasmJs
+    mkdir -p app-wasm/build/dist/wasmJs
+    cp -a client-src/app-wasm/build/dist/wasmJs/productionExecutable app-wasm/build/dist/wasmJs/
+    test -s app-wasm/build/dist/wasmJs/productionExecutable/index.html
+    BASH_STEP
+  timeout: 180m
+
+.step-package:
+  name: Package release
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    version="${RELEASE_VERSION:-${CNB_BRANCH:-}}"
+    version="${version#server-v}"
+    version="${version#v}"
+    [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)(0[1-9]|[1-9][0-9]))?$ ]] || {
+        printf 'Unsupported release version: %s\n' "$version" >&2
+        exit 1
+    }
+    out=build/release
+    rm -rf "$out"
+    bundle="$out/star-music-$version"
+    mkdir -p "$bundle/server" "$bundle/deploy/dist/admin" "$bundle/deploy/dist/web" \
+        "$bundle/web" "$bundle/admin" "$bundle/db"
+
+    cp server-native/build/bin/linuxX64/releaseExecutable/star-music-server.kexe \
+        "$bundle/server/star-music-server.kexe"
+    chmod 0755 "$bundle/server/star-music-server.kexe"
+    cp deploy/docker-compose.yml deploy/Caddyfile deploy/api.Dockerfile deploy/backup.sh \
+        deploy/.env.example "$bundle/deploy/"
+    cp docs/db/schema.sql "$bundle/db/schema.sql"
+    cp -a app-wasm/build/dist/wasmJs/productionExecutable/. "$bundle/web/"
+    cp -a admin/build/dist/wasmJs/productionExecutable/. "$bundle/admin/"
+    cp -a admin/build/dist/wasmJs/productionExecutable/. "$bundle/deploy/dist/admin/"
+    cp -a app-wasm/build/dist/wasmJs/productionExecutable/. "$bundle/deploy/dist/web/"
+    printf '%s\n' "$version" > "$bundle/VERSION"
+
+    tar --zstd -cf "$out/star-music-$version-fullstack.tar.zst" -C "$out" "star-music-$version"
+    tar --zstd -cf "$out/star-music-web-$version.tar.zst" \
+        -C app-wasm/build/dist/wasmJs/productionExecutable .
+    tar --zstd -cf "$out/star-music-admin-$version.tar.zst" \
+        -C admin/build/dist/wasmJs/productionExecutable .
+    cp "$bundle/server/star-music-server.kexe" "$out/star-music-server-$version-linux-x64.kexe"
+
+    cat > "$out/RELEASE.md" <<RELEASE_EOF
+    # Star Music ${version}
+
+    ## 制品
+
+    - 全栈包：\`star-music-${version}-fullstack.tar.zst\`（服务端二进制、Web 播放器、管理后台、部署配置、数据库 schema）
+    - Web 播放器：\`star-music-web-${version}.tar.zst\`
+    - 管理后台：\`star-music-admin-${version}.tar.zst\`
+    - 服务端二进制：\`star-music-server-${version}-linux-x64.kexe\`
+    RELEASE_EOF
+
+    (cd "$out" && sha256sum "star-music-$version-fullstack.tar.zst" \
+        "star-music-web-$version.tar.zst" "star-music-admin-$version.tar.zst" \
+        "star-music-server-$version-linux-x64.kexe" > SHA256SUMS)
+    ls -lh "$out"
+    BASH_STEP
+  timeout: 60m

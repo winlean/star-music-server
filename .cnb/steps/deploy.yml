@@ -1,0 +1,13 @@
+.step-deploy:
+  name: Deploy
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    [[ "${CNB_REPO_SLUG:-}" == zxhhyj.com/star-music-server ]] || {
+        printf 'Deployment is restricted to zxhhyj.com/star-music-server\n' >&2
+        exit 1
+    }
+    : "${DEPLOY_SSH_KEY_B64:?Deployment SSH key is required}"
+    bash .cnb/scripts/deploy-release.sh
+    BASH_STEP
+  timeout: 60m
