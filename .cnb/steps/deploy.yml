@@ -7,6 +7,10 @@
         printf 'Deployment is restricted to zxhhyj.com/star-music-server\n' >&2
         exit 1
     }
+    if [[ "${CNB_BRANCH:-}" == *-rc* ]]; then
+        printf 'Release candidate tag; skipping production deployment\n' >&2
+        exit 0
+    fi
     : "${DEPLOY_SSH_KEY_B64:?Deployment SSH key is required}"
     bash .cnb/scripts/deploy-release.sh
     BASH_STEP
