@@ -1,6 +1,7 @@
 include:
   - https://cnb.cool/zxhhyj.com/ci-templates/-/blob/main/java.yml
   - https://cnb.cool/zxhhyj.com/ci-templates/-/blob/main/maven.yml
+  - https://cnb.cool/zxhhyj.com/ci-templates/-/blob/main/android.yml
   - .cnb/steps/build.yml
   - .cnb/steps/deploy.yml
 
