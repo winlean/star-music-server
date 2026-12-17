@@ -28,3 +28,27 @@ main:
         - !reference [.step-build-kotlin-native]
         - !reference [.step-build-taglib]
         - !reference [.step-build]
+
+    - name: build-admin
+      runner: !reference [.cnb-runner-medium]
+      env:
+        GRADLE_USER_HOME: /root/.gradle
+        CI_GRADLE: !reference [.cnb-gradle-command]
+        CI_MAVEN_PUBLIC_URL: !reference [.cnb-maven-public-url]
+        CI_APT_PACKAGES: libatomic1
+        GRADLE_MAX_WORKERS: "4"
+        GRADLE_JVMARGS: -Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
+        KOTLIN_DAEMON_JVMARGS: -Xmx2g -XX:MaxMetaspaceSize=768m
+        YARN_CACHE_FOLDER: /root/.gradle/caches/ci/yarn
+        npm_config_registry: https://mirrors.cloud.tencent.com/npm/
+        YARN_REGISTRY: https://mirrors.cloud.tencent.com/npm/
+      docker:
+        image: !reference [.cnb-image-jdk25]
+        volumes:
+          - /root/.gradle:copy-on-write
+          - /root/.m2:copy-on-write
+      stages:
+        - !reference [.cnb-prepare-system]
+        - !reference [.cnb-prepare-gradle]
+        - !reference [.cnb-prepare-maven]
+        - !reference [.step-build-admin]

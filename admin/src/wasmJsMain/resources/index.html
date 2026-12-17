@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Star Music · Admin</title>
+    <style>
+        /* 静态外壳跟随系统深浅色，取的是 StarPalette 的同一组值：
+           浅色 #F1F0F5 / 黑字，深色 #070707 / 白字。wasm 起来之前不能白闪，也不能和
+           Compose 里的底色对不上（对不上会看到一圈色差）。
+           The static shell mirrors StarPalette so the wasm boot does not flash a different color. */
+        html, body {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            background: #F1F0F5;
+            color: #000000;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                         "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        }
+        /* wasm 包加载期间的占位，避免首屏纯白闪一下 */
+        #loading {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            font-size: 14px;
+            color: #7A7A7A;
+        }
+        /* 启动期异常用错误色，深浅色各一份 */
+        #loading.error { color: #B3261E; white-space: pre-wrap; }
+        @media (prefers-color-scheme: dark) {
+            html, body {
+                background: #070707;
+                color: #FFFFFF;
+            }
+            #loading.error { color: #FFB4AB; }
+        }
+    </style>
+</head>
+<body>
+<div id="loading">正在加载管理后台…</div>
+<!-- 先把启动期异常显示出来：wasm 初始化失败时浏览器只在控制台报，页面会一直停在占位符上 -->
+<script>
+    (function () {
+        var box = document.getElementById('loading');
+        function show(kind, detail) {
+            if (!box) return;
+            box.textContent = kind + ': ' + detail;
+            box.classList.add('error');
+        }
+        window.addEventListener('error', function (e) {
+            show('ERROR', (e.message || e.error || 'unknown') + (e.filename ? ' @ ' + e.filename : ''));
+        });
+        window.addEventListener('unhandledrejection', function (e) {
+            show('REJECTED', String(e.reason));
+        });
+    })();
+</script>
+<!-- 必须用 type="module"：产物里用到了 `import.meta`（定位 .wasm 的相对路径），
+     用普通 script 标签会直接抛 "Cannot use 'import.meta' outside a module"。
+     文件名取自 Gradle 模块名（:admin），改模块名时这里要同步。 -->
+<script type="module" src="admin.js"></script>
+</body>
+</html>

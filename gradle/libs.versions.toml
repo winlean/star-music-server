@@ -92,6 +92,8 @@ star-music-protocol-ohos = { module = "com.zxhhyj:star-music-protocol-ohos", ver
 star-music-sdk-ohos = { module = "com.zxhhyj:star-music-sdk-ohos", version.ref = "starMusicSdk" }
 
 # Star UI 的 OpenHarmony 制品；Android / JVM / wasmJs 仍以同仓库源码方式引入。
+star-ui-compose = { module = "com.zxhhyj:star-ui-compose", version.ref = "starUi" }
+star-ui-tokens = { module = "com.zxhhyj:star-ui-tokens", version.ref = "starUi" }
 star-ui-compose-ohos = { module = "com.zxhhyj:star-ui-compose-ohos", version.ref = "starUi" }
 
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
