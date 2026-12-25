@@ -163,6 +163,10 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.meta.outputs.version }}
           DEPLOY_SSH_KEY_B64: ${{ secrets.DEPLOY_SSH_KEY_B64 }}
+          DEPLOY_EDGE_HOST: ${{ secrets.DEPLOY_EDGE_HOST }}
+          DEPLOY_API_HOST: ${{ secrets.DEPLOY_API_HOST }}
+          DEPLOY_MEDIA_HOST: ${{ secrets.DEPLOY_MEDIA_HOST }}
+          DEPLOY_DB_HOST: ${{ secrets.DEPLOY_DB_HOST }}
         run: |
           if [[ -z "${DEPLOY_SSH_KEY_B64:-}" ]]; then
             echo "::error::DEPLOY_SSH_KEY_B64 secret is not configured in winlean/star-music-server"
