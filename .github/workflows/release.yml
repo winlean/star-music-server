@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'server-v*'
+      - 'v*'
   workflow_dispatch:
     inputs:
       version:
@@ -15,13 +16,26 @@ on:
         required: true
         default: 'main'
         type: string
+      deploy:
+        description: 'Deploy to production servers after building release'
+        required: true
+        default: false
+        type: boolean
+
+concurrency:
+  group: star-music-server-release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
   release:
-    name: Build, Package and Release
+    name: Package, Release and Deploy
+    needs: verify
     runs-on: ubuntu-latest
     env:
       GRADLE_MAX_WORKERS: '4'
@@ -34,16 +48,19 @@ jobs:
             ver="${ver#server-v}"
             ver="${ver#v}"
             client_ref="${{ inputs.client_ref }}"
-            tag="server-v${ver}"
+            tag="v${ver}"
+            should_deploy="${{ inputs.deploy }}"
           else
             tag="${GITHUB_REF_NAME}"
             ver="${tag#server-v}"
             ver="${ver#v}"
             client_ref="main"
+            should_deploy="true"
           fi
           echo "version=$ver" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "client_ref=$client_ref" >> "$GITHUB_OUTPUT"
+          echo "should_deploy=$should_deploy" >> "$GITHUB_OUTPUT"
 
       - name: Checkout server
         uses: actions/checkout@v4
@@ -140,10 +157,15 @@ jobs:
             "build/release/star-music-server-${VER}-linux-x64.kexe" \
             "build/release/SHA256SUMS"
 
-      - name: Deploy release if configured
-        if: ${{ secrets.DEPLOY_SSH_KEY_B64 != '' && !contains(steps.meta.outputs.version, '-rc') }}
+      - name: Deploy release to servers
+        if: ${{ steps.meta.outputs.should_deploy == 'true' && !contains(steps.meta.outputs.version, '-rc') }}
         working-directory: server
         env:
           RELEASE_VERSION: ${{ steps.meta.outputs.version }}
           DEPLOY_SSH_KEY_B64: ${{ secrets.DEPLOY_SSH_KEY_B64 }}
-        run: bash .cnb/scripts/deploy-release.sh
+        run: |
+          if [[ -z "${DEPLOY_SSH_KEY_B64:-}" ]]; then
+            echo "::error::DEPLOY_SSH_KEY_B64 secret is not configured in winlean/star-music-server"
+            exit 1
+          fi
+          bash .cnb/scripts/deploy-release.sh
