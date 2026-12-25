@@ -55,6 +55,23 @@ data class ServerConfig(
     val mediaNodeId: String? = null,
     val mediaNodeOrigin: String? = null,
     val mediaNodeCapacityBps: Long = 200_000_000L,
+    /** 华为 IAP 验签配置。 */
+    val huaweiIapPackageName: String? = null,
+    val huaweiIapAppId: String? = null,
+    val huaweiIapRootCaPem: String? = null,
+    val huaweiIapRequireOid: Boolean = true,
+    val huaweiIapAllowUntrustedRoot: Boolean = false,
+    /** 微信支付 / 支付宝预留配置。 */
+    val wechatPayAppId: String? = null,
+    val wechatPayMchId: String? = null,
+    val wechatPayApiV3Key: String? = null,
+    val wechatPayCertSerialNo: String? = null,
+    val wechatPayPrivateKeyPem: String? = null,
+    val wechatPayNotifyUrl: String? = null,
+    val alipayAppId: String? = null,
+    val alipayPrivateKeyPem: String? = null,
+    val alipayPublicKeyPem: String? = null,
+    val alipayNotifyUrl: String? = null,
 ) {
     /**
      * 实际使用的访问令牌密钥。
@@ -110,6 +127,21 @@ data class ServerConfig(
             mediaNodeOrigin = env("MEDIA_NODE_ORIGIN"),
             mediaNodeCapacityBps = env("MEDIA_NODE_CAPACITY_BPS")?.toLong()
                 ?: 200_000_000L,
+            huaweiIapPackageName = env("HUAWEI_IAP_PACKAGE_NAME") ?: "com.zxhhyj.music",
+            huaweiIapAppId = env("HUAWEI_IAP_APP_ID"),
+            huaweiIapRootCaPem = env("HUAWEI_IAP_ROOT_CA_PEM")?.replace("\\n", "\n"),
+            huaweiIapRequireOid = env("HUAWEI_IAP_REQUIRE_OID")?.toBooleanStrictOrNull() ?: true,
+            huaweiIapAllowUntrustedRoot = env("HUAWEI_IAP_ALLOW_UNTRUSTED_ROOT")?.toBooleanStrictOrNull() ?: false,
+            wechatPayAppId = env("WECHAT_PAY_APP_ID"),
+            wechatPayMchId = env("WECHAT_PAY_MCH_ID"),
+            wechatPayApiV3Key = env("WECHAT_PAY_API_V3_KEY"),
+            wechatPayCertSerialNo = env("WECHAT_PAY_CERT_SERIAL_NO"),
+            wechatPayPrivateKeyPem = env("WECHAT_PAY_PRIVATE_KEY_PEM")?.replace("\\n", "\n"),
+            wechatPayNotifyUrl = env("WECHAT_PAY_NOTIFY_URL"),
+            alipayAppId = env("ALIPAY_APP_ID"),
+            alipayPrivateKeyPem = env("ALIPAY_PRIVATE_KEY_PEM")?.replace("\\n", "\n"),
+            alipayPublicKeyPem = env("ALIPAY_PUBLIC_KEY_PEM")?.replace("\\n", "\n"),
+            alipayNotifyUrl = env("ALIPAY_NOTIFY_URL"),
         ).also {
             require(it.role in ROLES) { "ROLE must be one of $ROLES, got ${it.role}" }
         }

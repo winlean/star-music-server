@@ -43,21 +43,21 @@ androidCompileSdk = "37"
 androidMinSdk = "30"
 androidTargetSdk = "36"
 # storm 已拆为独立仓库，坐标发布在 CNB Maven；鸿蒙侧是 -ohos 后缀的 artifactId，版本号相同。
-storm = "1.0.0-alpha03"
+storm = "0.1.0-SNAPSHOT"
 # 驱动 SPI / 方言 / sqlx4k 驱动与 storm 统一使用最新已发布版本。
-storm-spi = "1.0.0-alpha03"
+storm-spi = "0.1.0-SNAPSHOT"
 ktor = "3.5.1"
 # Kotlin/Native 服务端的 SQL 驱动（无 JDBC）。
 # 停在 1.18.0：1.19.0 依赖 kotlinx-io 0.9.3，而 OHOS CPF fork 当前最高为 0.9.1。
 sqlx4k = "1.18.0"
 # Compose 的 Skiko 原生归档：鸿蒙侧要用 CPF 重编的版本，上游版本与 fork 分离存储。
 skiko = "0.150.2"
-# star-ui 的 OpenHarmony 制品（star-ui v1.1.0 起发布到 CNB Maven）
-starUi = "1.1.0"
-# 独立发布的 TagLib KMP 制品。
-taglibVersion = "1.0.0-alpha01"
-# 桥接 SDK：通过 sdk-v* 独立标签发布到 CNB Maven。
-starMusicSdk = "0.1.2"
+# star-ui 的 OpenHarmony 制品（winlean/maven-repo 快照）
+starUi = "0.1.0-SNAPSHOT"
+# 独立发布的 TagLib KMP 制品（winlean/maven-repo 快照）
+taglibVersion = "0.1.0-SNAPSHOT"
+# 桥接 SDK（winlean/maven-repo 快照）
+starMusicSdk = "0.1.0-SNAPSHOT"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }

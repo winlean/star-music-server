@@ -46,6 +46,12 @@ data class Plan(
     val sortOrder: Int,
     /** 是否在售。下架套餐不再出现在用户端套餐列表，也不能再被开通。 */
     val active: Boolean = true,
+    /** 单次购买增加的有效天数（通常 30 天）。 */
+    val durationDays: Int = 30,
+    /** 华为 AppGallery Connect 配置的商品 ID；未配置时华为内购不可用。 */
+    val huaweiProductId: String? = null,
+    /** 华为商品类型：consumable | non_renewable | auto_renewable。 */
+    val huaweiProductType: String = "non_renewable",
 )
 
 /**

@@ -249,7 +249,8 @@ class AdminService(
         if (plan.maxDevices < 0 || plan.maxBitrate < 0 || plan.priceCents < 0) {
             throw AdminError.InvalidArgument
         }
-        if (plan.sortOrder < 0) throw AdminError.InvalidArgument
+        if (plan.sortOrder < 0 || plan.durationDays <= 0) throw AdminError.InvalidArgument
+        if (plan.huaweiProductType !in HUAWEI_PRODUCT_TYPES) throw AdminError.InvalidArgument
         if (plan.name.isBlank() || plan.name.length > MAX_PLAN_NAME) throw AdminError.InvalidArgument
     }
 
@@ -266,6 +267,9 @@ class AdminService(
             if (before.allowDownload != after.allowDownload) add("download=${after.allowDownload}")
             if (before.active != after.active) add("active=${after.active}")
             if (before.sortOrder != after.sortOrder) add("sort=${after.sortOrder}")
+            if (before.durationDays != after.durationDays) add("days=${after.durationDays}")
+            if (before.huaweiProductId != after.huaweiProductId) add("huaweiProductId=${after.huaweiProductId}")
+            if (before.huaweiProductType != after.huaweiProductType) add("huaweiProductType=${after.huaweiProductType}")
         }
         return if (changes.isEmpty()) "(no change)" else changes.joinToString(" ")
     }
@@ -631,6 +635,7 @@ class AdminService(
         const val DEFAULT_LIMIT = 50
         const val MAX_LIMIT = 200
         const val MILLIS_PER_DAY = 24L * 60 * 60 * 1000
+        val HUAWEI_PRODUCT_TYPES = setOf("consumable", "non_renewable", "auto_renewable")
         const val SOURCE_MANUAL = "manual"
         const val FREE_PLAN_CODE = "free"
         const val ACTION_GRANT = "subscription.grant"

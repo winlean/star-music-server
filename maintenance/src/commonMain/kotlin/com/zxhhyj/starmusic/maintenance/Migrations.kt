@@ -253,6 +253,26 @@ object Migrations {
             ),
             allowsGuardedBackfill = true,
         ),
+        SchemaMigration(
+            version = 13,
+            name = "in-app purchase plans and orders",
+            statements = listOf(
+                "ALTER TABLE IF EXISTS t_plan ADD COLUMN IF NOT EXISTS duration_days INT NOT NULL DEFAULT 30",
+                "ALTER TABLE IF EXISTS t_plan ADD COLUMN IF NOT EXISTS huawei_product_id TEXT",
+                "ALTER TABLE IF EXISTS t_plan ADD COLUMN IF NOT EXISTS huawei_product_type TEXT NOT NULL DEFAULT 'non_renewable'",
+                "ALTER TABLE IF EXISTS t_order DROP CONSTRAINT IF EXISTS t_order_channel_check",
+                "ALTER TABLE IF EXISTS t_order ADD CONSTRAINT t_order_channel_check " +
+                    "CHECK (channel IN ('huawei_iap', 'wechat', 'alipay', 'apple', 'manual'))",
+                "ALTER TABLE IF EXISTS t_order ADD COLUMN IF NOT EXISTS duration_days INT NOT NULL DEFAULT 30",
+                "ALTER TABLE IF EXISTS t_order ADD COLUMN IF NOT EXISTS product_id TEXT",
+                "ALTER TABLE IF EXISTS t_order ADD COLUMN IF NOT EXISTS product_type TEXT",
+                "ALTER TABLE IF EXISTS t_order ADD COLUMN IF NOT EXISTS purchase_token TEXT",
+                "ALTER TABLE IF EXISTS t_order ADD COLUMN IF NOT EXISTS raw_payload TEXT",
+                "ALTER TABLE IF EXISTS t_order ADD COLUMN IF NOT EXISTS updated_at BIGINT NOT NULL DEFAULT 0",
+                "CREATE INDEX IF NOT EXISTS idx_order_purchase_token " +
+                    "ON t_order (channel, purchase_token) WHERE purchase_token IS NOT NULL",
+            ),
+        ),
     )
 
     /** 当前代码期望的 schema 版本。 */

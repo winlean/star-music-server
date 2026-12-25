@@ -15,6 +15,7 @@ kotlin {
         commonMain.dependencies {
             api(libs.star.music.protocol)
             implementation(project(":auth"))
+            implementation(project(":billing"))
             implementation(project(":library"))
             implementation(project(":storage"))
             implementation(libs.ktor.server.core)

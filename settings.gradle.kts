@@ -1,24 +1,53 @@
 pluginManagement {
     repositories {
+        val inCi = System.getenv("GITHUB_ACTIONS") == "true"
         val repoCatalog = rootDir.resolve("gradle/repositories.txt").readLines()
             .map { it.substringBefore('#').trim() }
             .filter { it.contains('=') }
             .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
-        listOf("aliyun-plugins", "aliyun-public", "aliyun-google", "compose-dev", "jetbrains-cache", "google")
-            .forEach { maven(repoCatalog.getValue(it)) }
+        if (inCi) {
+            google {
+                content {
+                    includeGroupByRegex("com\\.android.*")
+                    includeGroupByRegex("com\\.google.*")
+                    includeGroupByRegex("androidx.*")
+                }
+            }
+            maven(repoCatalog.getValue("maven-central-google"))
+            gradlePluginPortal()
+            listOf("compose-dev", "jetbrains-cache").forEach { maven(repoCatalog.getValue(it)) }
+        } else {
+            listOf("aliyun-plugins", "aliyun-public", "aliyun-google", "compose-dev", "jetbrains-cache", "google")
+                .forEach { maven(repoCatalog.getValue(it)) }
+        }
     }
 }
 
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
     repositories {
-        mavenLocal()
+        val inCi = System.getenv("GITHUB_ACTIONS") == "true"
         val repoCatalog = rootDir.resolve("gradle/repositories.txt").readLines()
             .map { it.substringBefore('#').trim() }
             .filter { it.contains('=') }
             .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
-        listOf("cnb-maven", "maven-central", "zxhhyj", "compose-dev", "jetbrains-cache", "google")
-            .forEach { maven(repoCatalog.getValue(it)) }
+        if (inCi) {
+            google {
+                content {
+                    includeGroupByRegex("com\\.android.*")
+                    includeGroupByRegex("com\\.google.*")
+                    includeGroupByRegex("androidx.*")
+                }
+            }
+            maven(repoCatalog.getValue("maven-central-google"))
+            mavenCentral()
+            listOf("winlean-maven", "cnb-maven", "compose-dev", "jetbrains-cache")
+                .forEach { maven(repoCatalog.getValue(it)) }
+        } else {
+            mavenLocal()
+            listOf("winlean-maven", "cnb-maven", "maven-central", "zxhhyj", "compose-dev", "jetbrains-cache", "google")
+                .forEach { maven(repoCatalog.getValue(it)) }
+        }
     }
 }
 

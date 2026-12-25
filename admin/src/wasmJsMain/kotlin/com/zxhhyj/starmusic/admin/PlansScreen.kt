@@ -188,6 +188,9 @@ private fun NewPlanEditor(api: AdminApi, onCreated: () -> Unit) {
     var devices by remember { mutableStateOf("1") }
     var bitrate by remember { mutableStateOf("0") }
     var sortOrder by remember { mutableStateOf("0") }
+    var durationDays by remember { mutableStateOf("30") }
+    var huaweiProductId by remember { mutableStateOf("") }
+    var huaweiProductType by remember { mutableStateOf("non_renewable") }
     var allowStream by remember { mutableStateOf(true) }
     var allowDownload by remember { mutableStateOf(true) }
     var active by remember { mutableStateOf(true) }
@@ -209,6 +212,9 @@ private fun NewPlanEditor(api: AdminApi, onCreated: () -> Unit) {
             NumberField(strings.fieldDevices, devices, { devices = it }, 100.dp)
             NumberField(strings.fieldBitrate, bitrate, { bitrate = it }, 130.dp)
             NumberField(strings.fieldSortOrder, sortOrder, { sortOrder = it }, 100.dp)
+            NumberField(strings.fieldDurationDays, durationDays, { durationDays = it }, 110.dp)
+            LabeledField(strings.fieldHuaweiProductId, huaweiProductId, { huaweiProductId = it }, Modifier.width(200.dp))
+            LabeledField(strings.fieldHuaweiProductType, huaweiProductType, { huaweiProductType = it }, Modifier.width(160.dp))
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -238,6 +244,9 @@ private fun NewPlanEditor(api: AdminApi, onCreated: () -> Unit) {
                                     allowDownload = allowDownload,
                                     active = active,
                                     sortOrder = sortOrder.toIntOrNull() ?: 0,
+                                    durationDays = durationDays.toIntOrNull() ?: 30,
+                                    huaweiProductId = huaweiProductId.trim().takeIf { it.isNotEmpty() },
+                                    huaweiProductType = huaweiProductType.trim().ifEmpty { "non_renewable" },
                                 ),
                             )
                         }.onSuccess {
@@ -249,6 +258,9 @@ private fun NewPlanEditor(api: AdminApi, onCreated: () -> Unit) {
                             devices = "1"
                             bitrate = "0"
                             sortOrder = "0"
+                            durationDays = "30"
+                            huaweiProductId = ""
+                            huaweiProductType = "non_renewable"
                             allowStream = true
                             allowDownload = true
                             active = true
@@ -279,6 +291,9 @@ private fun PlanEditor(
     var devices by remember(plan) { mutableStateOf(plan.maxDevices.toString()) }
     var bitrate by remember(plan) { mutableStateOf(plan.maxBitrate.toString()) }
     var sortOrder by remember(plan) { mutableStateOf(plan.sortOrder.toString()) }
+    var durationDays by remember(plan) { mutableStateOf(plan.durationDays.toString()) }
+    var huaweiProductId by remember(plan) { mutableStateOf(plan.huaweiProductId.orEmpty()) }
+    var huaweiProductType by remember(plan) { mutableStateOf(plan.huaweiProductType) }
     var allowStream by remember(plan) { mutableStateOf(plan.allowStream) }
     var allowDownload by remember(plan) { mutableStateOf(plan.allowDownload) }
     var active by remember(plan) { mutableStateOf(plan.active) }
@@ -328,6 +343,9 @@ private fun PlanEditor(
                 NumberField(strings.fieldDevices, devices, { devices = it }, 100.dp)
                 NumberField(strings.fieldBitrate, bitrate, { bitrate = it }, 130.dp)
                 NumberField(strings.fieldSortOrder, sortOrder, { sortOrder = it }, 100.dp)
+                NumberField(strings.fieldDurationDays, durationDays, { durationDays = it }, 110.dp)
+                LabeledField(strings.fieldHuaweiProductId, huaweiProductId, { huaweiProductId = it }, Modifier.width(200.dp))
+                LabeledField(strings.fieldHuaweiProductType, huaweiProductType, { huaweiProductType = it }, Modifier.width(160.dp))
             }
 
             Row(
@@ -358,6 +376,9 @@ private fun PlanEditor(
                                         allowDownload = allowDownload,
                                         active = active,
                                         sortOrder = sortOrder.toIntOrNull() ?: 0,
+                                        durationDays = durationDays.toIntOrNull() ?: 30,
+                                        huaweiProductId = huaweiProductId.trim().takeIf { it.isNotEmpty() },
+                                        huaweiProductType = huaweiProductType.trim().ifEmpty { "non_renewable" },
                                     ),
                                 )
                             }.onSuccess(onSaved).onFailure { error = it.message }

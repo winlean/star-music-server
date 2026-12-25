@@ -218,6 +218,29 @@ object PlanTable : Table("t_plan") {
     val sortOrder = int("sort_order").notNull()
     /** 下架套餐不再作为新用户/免费档的取值来源。 */
     val active = boolean("active").notNull()
+    val durationDays = int("duration_days").notNull()
+    val huaweiProductId = varchar("huawei_product_id").nullable()
+    val huaweiProductType = varchar("huawei_product_type").notNull()
+}
+
+/** 订单表。 */
+object OrderTable : Table("t_order") {
+    val id = varchar("id").primaryKey()
+    val userId = varchar("user_id").notNull()
+    val plan = varchar("plan").notNull()
+    val amountCents = int("amount_cents").notNull()
+    val currency = varchar("currency").notNull()
+    val channel = varchar("channel").notNull()
+    val channelTxn = varchar("channel_txn").nullable()
+    val status = varchar("status").notNull()
+    val durationDays = int("duration_days").notNull()
+    val productId = varchar("product_id").nullable()
+    val productType = varchar("product_type").nullable()
+    val purchaseToken = varchar("purchase_token").nullable()
+    val rawPayload = varchar("raw_payload").nullable()
+    val createdAt = long("created_at").notNull()
+    val paidAt = long("paid_at").nullable()
+    val updatedAt = long("updated_at").notNull()
 }
 
 /** 订阅表：一个用户一行。`quota_bytes` 等是开户/续期时拍下的**快照**，不是 join t_plan 得到的实时值。 */

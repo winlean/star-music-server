@@ -12,6 +12,7 @@ import com.zxhhyj.starmusic.api.announcementModule
 import com.zxhhyj.starmusic.api.authModule
 import com.zxhhyj.starmusic.api.libraryExtrasModule
 import com.zxhhyj.starmusic.api.libraryModule
+import com.zxhhyj.starmusic.api.orderModule
 import com.zxhhyj.starmusic.api.streamModule
 import com.zxhhyj.starmusic.api.transferModule
 import com.zxhhyj.starmusic.api.uploadModule
@@ -23,8 +24,10 @@ import com.zxhhyj.starmusic.auth.AdminAuthService
 import com.zxhhyj.starmusic.auth.AuthService
 import com.zxhhyj.starmusic.auth.Pbkdf2PasswordHasher
 import com.zxhhyj.starmusic.auth.SecureRandomSource
+import com.zxhhyj.starmusic.billing.HuaweiIapJwsConfig
 import com.zxhhyj.starmusic.library.AdminService
 import com.zxhhyj.starmusic.library.LibraryService
+import com.zxhhyj.starmusic.library.OrderService
 import com.zxhhyj.starmusic.library.TransferService
 import com.zxhhyj.starmusic.library.mediaNode
 import com.zxhhyj.starmusic.library.toEntitlementPlan
@@ -258,10 +261,11 @@ private fun runApi(config: ServerConfig, db: ServerDatabase) {
             transferService(config, db, cosConfig, delivery, PgTrackRepository(db.storm, db.postgres), PgUserQuotaRepository(db.storm))
         } else null
         val libraryTracks = PgTrackRepository(db.storm, db.postgres)
+        val libraryPlans = PgPlanRepository(db.storm)
         val libraryService = LibraryService(
             tracks = libraryTracks,
             quotas = PgUserQuotaRepository(db.storm),
-            plans = PgPlanRepository(db.storm),
+            plans = libraryPlans,
             playlistRepo = PgPlaylistRepository(db.storm),
             playEventRepo = PgPlayEventRepository(db.storm),
         )
@@ -271,6 +275,27 @@ private fun runApi(config: ServerConfig, db: ServerDatabase) {
             nowMillis = { epochMillis() },
             today = { isoDateOf(epochMillis()) },
             coverUrls = { userId, trackId -> coverTransfer?.coverUrl(userId, trackId) },
+        )
+        val orderService = OrderService(
+            plans = libraryPlans,
+            orders = PgOrderRepository(db.storm, db.postgres),
+            expectedHuaweiPackageName = config.huaweiIapPackageName,
+            expectedHuaweiAppId = config.huaweiIapAppId,
+        )
+        val huaweiIapConfig = HuaweiIapJwsConfig(
+            trustedRootPem = config.huaweiIapRootCaPem,
+            requireIapLeafOid = config.huaweiIapRequireOid,
+            allowUntrustedRoot = config.huaweiIapAllowUntrustedRoot,
+        )
+        if (!huaweiIapConfig.hasTrustedRoots && !huaweiIapConfig.allowUntrustedRoot) {
+            println("[warn] HUAWEI_IAP_ROOT_CA_PEM 未配置，华为 IAP 验单接口将拒绝所有凭证")
+        }
+        orderModule(
+            service = orderService,
+            auth = service,
+            huaweiIapConfig = huaweiIapConfig,
+            nowMillis = { epochMillis() },
+            newId = { "ord_" + Base64Url.encode(SecureRandomSource.bytes(16)) },
         )
         libraryExtrasModule(
             service = libraryService,

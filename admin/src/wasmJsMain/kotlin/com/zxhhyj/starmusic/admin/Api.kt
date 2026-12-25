@@ -324,6 +324,9 @@ class AdminApi(baseUrl: String, initialToken: String? = null) {
                 allowDownload = plan.allowDownload,
                 active = plan.active,
                 sortOrder = plan.sortOrder,
+                durationDays = plan.durationDays,
+                huaweiProductId = plan.huaweiProductId,
+                huaweiProductType = plan.huaweiProductType,
             ),
         )
 

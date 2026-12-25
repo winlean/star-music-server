@@ -214,17 +214,21 @@ CREATE TABLE IF NOT EXISTS t_usage_daily (
 
 -- 套餐配置：后台可改，避免做活动就要发版
 CREATE TABLE IF NOT EXISTS t_plan (
-    code          TEXT PRIMARY KEY,                  -- free | lite | lossless
-    name          TEXT   NOT NULL,
-    price_cents   INT    NOT NULL DEFAULT 0,
-    quota_bytes   BIGINT NOT NULL,
-    traffic_bytes BIGINT NOT NULL,                   -- 每月下行额度
-    max_devices   INT    NOT NULL DEFAULT 1,
-    allow_stream  BOOLEAN NOT NULL DEFAULT TRUE,
-    max_bitrate   INT    NOT NULL DEFAULT 320000,    -- 0 表示允许无损
-    allow_download BOOLEAN NOT NULL DEFAULT TRUE,
-    sort_order    INT    NOT NULL DEFAULT 0,
-    active        BOOLEAN NOT NULL DEFAULT TRUE
+    code                TEXT PRIMARY KEY,                  -- free | go | plus
+    name                TEXT    NOT NULL,
+    price_cents         INT     NOT NULL DEFAULT 0,
+    quota_bytes         BIGINT  NOT NULL,
+    traffic_bytes       BIGINT  NOT NULL,                  -- 每月下行额度
+    max_devices         INT     NOT NULL DEFAULT 1,
+    allow_stream        BOOLEAN NOT NULL DEFAULT TRUE,
+    max_bitrate         INT     NOT NULL DEFAULT 320000,   -- 0 表示允许无损
+    allow_download      BOOLEAN NOT NULL DEFAULT TRUE,
+    sort_order          INT     NOT NULL DEFAULT 0,
+    active              BOOLEAN NOT NULL DEFAULT TRUE,
+    duration_days       INT     NOT NULL DEFAULT 30,
+    huawei_product_id   TEXT,
+    huawei_product_type TEXT    NOT NULL DEFAULT 'non_renewable'
+                                CHECK (huawei_product_type IN ('consumable', 'non_renewable', 'auto_renewable'))
 );
 
 -- 套餐配置：后台可改，避免做活动就要发版。
@@ -244,7 +248,7 @@ CREATE TABLE IF NOT EXISTS t_subscription (
     plan           TEXT   NOT NULL REFERENCES t_plan (code),
     started_at     BIGINT NOT NULL,
     expires_at     BIGINT NOT NULL,
-    source         TEXT   NOT NULL DEFAULT 'kaus',    -- kaus | manual | redeem
+    source         TEXT   NOT NULL DEFAULT 'kaus',    -- kaus | manual | redeem | huawei_iap | wechat | alipay
 
     -- ---- 以下为快照字段（grant 时从 t_plan 拷进来）----
     quota_bytes    BIGINT  NOT NULL DEFAULT 2147483648,
@@ -258,23 +262,30 @@ CREATE TABLE IF NOT EXISTS t_subscription (
     grace_until    BIGINT  NOT NULL DEFAULT 0
 );
 
--- 订单：UNIQUE(channel, channel_txn) 是回调幂等的关键
+-- 订单：UNIQUE(channel, channel_txn) 是回调/验单幂等的关键
 CREATE TABLE IF NOT EXISTS t_order (
-    id           TEXT PRIMARY KEY,
-    user_id      TEXT   NOT NULL REFERENCES t_user (id) ON DELETE CASCADE,
-    plan         TEXT   NOT NULL REFERENCES t_plan (code),
-    amount_cents INT    NOT NULL,
-    currency     TEXT   NOT NULL DEFAULT 'CNY',
-    channel      TEXT   NOT NULL CHECK (channel IN ('wechat', 'alipay', 'apple', 'manual')),
-    channel_txn  TEXT,
-    status       TEXT   NOT NULL DEFAULT 'created'
-                        CHECK (status IN ('created', 'paid', 'refunded', 'closed')),
-    created_at   BIGINT NOT NULL,
-    paid_at      BIGINT,
+    id             TEXT PRIMARY KEY,
+    user_id        TEXT   NOT NULL REFERENCES t_user (id) ON DELETE CASCADE,
+    plan           TEXT   NOT NULL REFERENCES t_plan (code),
+    amount_cents   INT    NOT NULL,
+    currency       TEXT   NOT NULL DEFAULT 'CNY',
+    channel        TEXT   NOT NULL CHECK (channel IN ('huawei_iap', 'wechat', 'alipay', 'apple', 'manual')),
+    channel_txn    TEXT,
+    status         TEXT   NOT NULL DEFAULT 'created'
+                          CHECK (status IN ('created', 'paid', 'refunded', 'closed')),
+    duration_days  INT    NOT NULL DEFAULT 30,
+    product_id     TEXT,
+    product_type   TEXT,
+    purchase_token TEXT,
+    raw_payload    TEXT,
+    created_at     BIGINT NOT NULL,
+    paid_at        BIGINT,
+    updated_at     BIGINT NOT NULL DEFAULT 0,
     UNIQUE (channel, channel_txn)
 );
 
 CREATE INDEX IF NOT EXISTS idx_order_user ON t_order (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_order_purchase_token ON t_order (channel, purchase_token) WHERE purchase_token IS NOT NULL;
 
 -- ---------------------------------------------------------------- 后台与运维
 

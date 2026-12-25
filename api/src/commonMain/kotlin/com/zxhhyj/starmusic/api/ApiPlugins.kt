@@ -3,6 +3,7 @@ package com.zxhhyj.starmusic.api
 import com.zxhhyj.starmusic.auth.AuthError
 import com.zxhhyj.starmusic.library.AdminError
 import com.zxhhyj.starmusic.library.LibraryError
+import com.zxhhyj.starmusic.library.OrderError
 import com.zxhhyj.starmusic.library.TransferError
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
@@ -71,6 +72,18 @@ internal fun Application.installApiPlugins() {
                     AdminError.UnknownPlan, AdminError.InvalidArgument -> HttpStatusCode.BadRequest
                     AdminError.PlanInUse, AdminError.PlanExists -> HttpStatusCode.Conflict
                     AdminError.Forbidden -> HttpStatusCode.Forbidden
+                }
+                call.respond(status, ErrorResponse(cause.message ?: "error"))
+            }
+            exception<OrderError> { call, cause ->
+                val status = when (cause) {
+                    OrderError.OrderNotFound -> HttpStatusCode.NotFound
+                    OrderError.TransactionConflict -> HttpStatusCode.Conflict
+                    OrderError.ChannelNotConfigured, OrderError.ChannelProductNotConfigured ->
+                        HttpStatusCode.ServiceUnavailable
+                    OrderError.UnknownPlan, OrderError.PlanNotPurchasable,
+                    OrderError.UnsupportedChannel, is OrderError.InvalidPurchaseData,
+                    is OrderError.VerificationFailed, OrderError.OrderAlreadyClosed -> HttpStatusCode.BadRequest
                 }
                 call.respond(status, ErrorResponse(cause.message ?: "error"))
             }

@@ -9,8 +9,12 @@ import com.zxhhyj.starmusic.library.Subscription
 import com.zxhhyj.starmusic.library.Track
 import com.zxhhyj.starmusic.library.TransferService
 import com.zxhhyj.starmusic.library.UsageRow
+import com.zxhhyj.music.protocol.music.PlanDto
+import com.zxhhyj.music.protocol.music.PlanListResponse
 import com.zxhhyj.music.protocol.music.PlaybackResponse
 import com.zxhhyj.music.protocol.music.QuotaDto
+import com.zxhhyj.music.protocol.music.SubscriptionDto
+import com.zxhhyj.music.protocol.music.SubscriptionResponse
 import com.zxhhyj.music.protocol.music.TrackDto
 import com.zxhhyj.music.protocol.music.TrackListResponse
 import io.ktor.http.HttpHeaders
@@ -21,7 +25,6 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
-import kotlinx.serialization.Serializable
 
 /**
  * 曲库 / 配额 / 订阅路由。
@@ -107,33 +110,6 @@ internal suspend fun io.ktor.server.application.ApplicationCall.requireUser(auth
     return authenticate(token)
 }
 
-@Serializable
-data class PlanDto(
-    val code: String,
-    val name: String,
-    val priceCents: Int,
-    val quotaBytes: Long,
-    val trafficBytes: Long,
-    val maxDevices: Int,
-    val allowStream: Boolean,
-    val maxBitrate: Int,
-    val allowDownload: Boolean,
-)
-
-@Serializable
-data class PlanListResponse(val plans: List<PlanDto>)
-
-@Serializable
-data class SubscriptionResponse(val subscription: SubscriptionDto?)
-
-@Serializable
-data class SubscriptionDto(
-    val plan: String,
-    val startedAt: Long,
-    val expiresAt: Long,
-    val source: String,
-)
-
 internal fun Track.toDto(coverUrl: String? = null) = TrackDto(
     id = id,
     title = title,
@@ -160,9 +136,21 @@ private fun com.zxhhyj.starmusic.library.Plan.toDto() = PlanDto(
     allowStream = allowStream,
     maxBitrate = maxBitrate,
     allowDownload = allowDownload,
+    durationDays = durationDays,
+    huaweiProductId = huaweiProductId,
+    huaweiProductType = huaweiProductType,
 )
 
-private fun Subscription.toDto() = SubscriptionDto(plan, startedAt, expiresAt, source)
+internal fun Subscription.toDto() = SubscriptionDto(
+    plan = plan,
+    startedAt = startedAt,
+    expiresAt = expiresAt,
+    source = source,
+    quotaBytes = quotaBytes,
+    trafficBytes = trafficBytes,
+    maxDevices = maxDevices,
+    maxBitrate = maxBitrate,
+)
 
 /**
  * 上传与播放路由。

@@ -205,6 +205,9 @@ class PgPlanRepository(private val db: ReadWriteDatabase) : PlanRepository {
                 PlanTable.allowDownload,
                 PlanTable.sortOrder,
                 PlanTable.active,
+                PlanTable.durationDays,
+                PlanTable.huaweiProductId,
+                PlanTable.huaweiProductType,
             )
             .orderBy(PlanTable.sortOrder)
             .toList()
@@ -221,6 +224,9 @@ class PgPlanRepository(private val db: ReadWriteDatabase) : PlanRepository {
                     allowDownload = row[PlanTable.allowDownload],
                     sortOrder = row[PlanTable.sortOrder],
                     active = row[PlanTable.active],
+                    durationDays = row[PlanTable.durationDays],
+                    huaweiProductId = row.getOrNull(PlanTable.huaweiProductId),
+                    huaweiProductType = row[PlanTable.huaweiProductType],
                 )
             }
 
@@ -269,7 +275,8 @@ class PgPlanRepository(private val db: ReadWriteDatabase) : PlanRepository {
             UPDATE t_plan
                SET name = ?, price_cents = ?, quota_bytes = ?, traffic_bytes = ?,
                    max_devices = ?, allow_stream = ?, max_bitrate = ?, allow_download = ?,
-                   sort_order = ?, active = ?
+                   sort_order = ?, active = ?, duration_days = ?,
+                   huawei_product_id = NULLIF(?, ''), huawei_product_type = ?
              WHERE code = ?
             """.trimIndent(),
             listOf(
@@ -283,6 +290,9 @@ class PgPlanRepository(private val db: ReadWriteDatabase) : PlanRepository {
                 plan.allowDownload,
                 plan.sortOrder,
                 plan.active,
+                plan.durationDays,
+                plan.huaweiProductId ?: "",
+                plan.huaweiProductType,
                 plan.code,
             ),
         ) > 0
@@ -301,6 +311,9 @@ class PgPlanRepository(private val db: ReadWriteDatabase) : PlanRepository {
                 this[PlanTable.allowDownload] = plan.allowDownload
                 this[PlanTable.sortOrder] = plan.sortOrder
                 this[PlanTable.active] = plan.active
+                this[PlanTable.durationDays] = plan.durationDays
+                plan.huaweiProductId?.let { this[PlanTable.huaweiProductId] = it }
+                this[PlanTable.huaweiProductType] = plan.huaweiProductType
             }
             true
         } catch (e: Exception) {

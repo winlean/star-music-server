@@ -467,6 +467,9 @@ fun Application.adminModule(
                     allowDownload = body.allowDownload,
                     sortOrder = body.sortOrder,
                     active = body.active,
+                    durationDays = body.durationDays,
+                    huaweiProductId = body.huaweiProductId?.trim()?.takeIf { it.isNotEmpty() },
+                    huaweiProductType = body.huaweiProductType.trim().ifEmpty { "non_renewable" },
                 ),
                 nowMillis(),
             )
@@ -489,6 +492,9 @@ fun Application.adminModule(
                 allowDownload = body.allowDownload,
                 sortOrder = body.sortOrder,
                 active = body.active,
+                durationDays = body.durationDays,
+                huaweiProductId = body.huaweiProductId?.trim()?.takeIf { it.isNotEmpty() },
+                huaweiProductType = body.huaweiProductType.trim().ifEmpty { "non_renewable" },
             )
             call.respond(service.updatePlan(principal.id, updated, nowMillis()).toDto())
         }
@@ -853,6 +859,9 @@ private fun Plan.toDto() = AdminPlanDto(
     allowDownload = allowDownload,
     active = active,
     sortOrder = sortOrder,
+    durationDays = durationDays,
+    huaweiProductId = huaweiProductId,
+    huaweiProductType = huaweiProductType,
 )
 
 private fun AdminAuditEntry.toDto() = AdminAuditDto(

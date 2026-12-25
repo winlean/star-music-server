@@ -1,0 +1,149 @@
+name: Release Server
+
+on:
+  push:
+    tags:
+      - 'server-v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 0.1.5)'
+        required: true
+        type: string
+      client_ref:
+        description: 'winlean/star-music-client branch or tag for Web player'
+        required: true
+        default: 'main'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Package and Release
+    runs-on: ubuntu-latest
+    env:
+      GRADLE_MAX_WORKERS: '4'
+    steps:
+      - name: Determine release metadata
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            ver="${{ inputs.version }}"
+            ver="${ver#server-v}"
+            ver="${ver#v}"
+            client_ref="${{ inputs.client_ref }}"
+            tag="server-v${ver}"
+          else
+            tag="${GITHUB_REF_NAME}"
+            ver="${tag#server-v}"
+            ver="${ver#v}"
+            client_ref="main"
+          fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "client_ref=$client_ref" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout server
+        uses: actions/checkout@v4
+        with:
+          path: server
+
+      - name: Checkout client for Web bundle
+        uses: actions/checkout@v4
+        with:
+          repository: winlean/star-music-client
+          ref: ${{ steps.meta.outputs.client_ref }}
+          path: client
+
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            cmake g++ make zlib1g-dev libcurl4-openssl-dev libssl-dev pkg-config zstd libatomic1 openssh-client
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-linux-${{ runner.os }}-${{ hashFiles('server/gradle/libs.versions.toml') }}
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build server native, admin wasm and client wasm
+        run: |
+          ./server/gradlew -p server --no-daemon --console=plain --max-workers="$GRADLE_MAX_WORKERS" \
+            :server-native:linkReleaseExecutableLinuxX64 :admin:wasmJsBrowserDistribution
+          ./client/gradlew -p client --no-daemon --console=plain --max-workers="$GRADLE_MAX_WORKERS" \
+            :app-wasm:wasmJsBrowserDistribution
+          rm -rf server/app-wasm/build/dist/wasmJs
+          mkdir -p server/app-wasm/build/dist/wasmJs
+          cp -a client/app-wasm/build/dist/wasmJs/productionExecutable server/app-wasm/build/dist/wasmJs/
+
+      - name: Package release bundles
+        working-directory: server
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          out=build/release
+          rm -rf "$out"
+          bundle="$out/star-music-$RELEASE_VERSION"
+          mkdir -p "$bundle/server" "$bundle/deploy/dist/admin" "$bundle/deploy/dist/web" \
+            "$bundle/web" "$bundle/admin" "$bundle/db"
+          cp server-native/build/bin/linuxX64/releaseExecutable/star-music-server.kexe \
+            "$bundle/server/star-music-server.kexe"
+          chmod 0755 "$bundle/server/star-music-server.kexe"
+          cp deploy/docker-compose.yml deploy/Caddyfile deploy/api.Dockerfile deploy/backup.sh \
+            deploy/.env.example "$bundle/deploy/"
+          cp docs/db/schema.sql "$bundle/db/schema.sql"
+          cp -a app-wasm/build/dist/wasmJs/productionExecutable/. "$bundle/web/"
+          cp -a admin/build/dist/wasmJs/productionExecutable/. "$bundle/admin/"
+          cp -a admin/build/dist/wasmJs/productionExecutable/. "$bundle/deploy/dist/admin/"
+          cp -a app-wasm/build/dist/wasmJs/productionExecutable/. "$bundle/deploy/dist/web/"
+          printf '%s\n' "$RELEASE_VERSION" > "$bundle/VERSION"
+          tar --zstd -cf "$out/star-music-$RELEASE_VERSION-fullstack.tar.zst" -C "$out" "star-music-$RELEASE_VERSION"
+          tar --zstd -cf "$out/star-music-web-$RELEASE_VERSION.tar.zst" -C app-wasm/build/dist/wasmJs/productionExecutable .
+          tar --zstd -cf "$out/star-music-admin-$RELEASE_VERSION.tar.zst" -C admin/build/dist/wasmJs/productionExecutable .
+          cp "$bundle/server/star-music-server.kexe" "$out/star-music-server-$RELEASE_VERSION-linux-x64.kexe"
+          (cd "$out" && sha256sum "star-music-$RELEASE_VERSION-fullstack.tar.zst" \
+            "star-music-web-$RELEASE_VERSION.tar.zst" "star-music-admin-$RELEASE_VERSION.tar.zst" \
+            "star-music-server-$RELEASE_VERSION-linux-x64.kexe" > SHA256SUMS)
+
+      - name: Upload GitHub Release assets
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VER: ${{ steps.meta.outputs.version }}
+        run: |
+          cd server
+          gh release create "$TAG" \
+            "build/release/star-music-${VER}-fullstack.tar.zst" \
+            "build/release/star-music-web-${VER}.tar.zst" \
+            "build/release/star-music-admin-${VER}.tar.zst" \
+            "build/release/star-music-server-${VER}-linux-x64.kexe" \
+            "build/release/SHA256SUMS" \
+            --title "Star Music Server $VER" \
+            --notes "Star Music Server $VER (Native binary, Web player, Admin wasm, deploy bundle)" || \
+          gh release upload "$TAG" --clobber \
+            "build/release/star-music-${VER}-fullstack.tar.zst" \
+            "build/release/star-music-web-${VER}.tar.zst" \
+            "build/release/star-music-admin-${VER}.tar.zst" \
+            "build/release/star-music-server-${VER}-linux-x64.kexe" \
+            "build/release/SHA256SUMS"
+
+      - name: Deploy release if configured
+        if: ${{ secrets.DEPLOY_SSH_KEY_B64 != '' && !contains(steps.meta.outputs.version, '-rc') }}
+        working-directory: server
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          DEPLOY_SSH_KEY_B64: ${{ secrets.DEPLOY_SSH_KEY_B64 }}
+        run: bash .cnb/scripts/deploy-release.sh

@@ -5,14 +5,18 @@
 # 需要新增仓库时只改本文件；需要让某个构建用上它时，把 key 加进对应 settings 的列表。
 
 # ---- 镜像（本机 / CI 可达） ----
-aliyun-plugins  = https://maven.aliyun.com/repository/gradle-plugin
-aliyun-public   = https://maven.aliyun.com/repository/public
-aliyun-google   = https://maven.aliyun.com/repository/google
-google          = https://dl.google.com/dl/android/maven2
-jetbrains-cache = https://cache-redirector.jetbrains.com
-compose-dev     = https://maven.pkg.jetbrains.space/public/p/compose/dev
+aliyun-plugins       = https://maven.aliyun.com/repository/gradle-plugin
+aliyun-public        = https://maven.aliyun.com/repository/public
+aliyun-google        = https://maven.aliyun.com/repository/google
+google               = https://dl.google.com/dl/android/maven2
+jetbrains-cache      = https://cache-redirector.jetbrains.com
+compose-dev          = https://maven.pkg.jetbrains.space/public/p/compose/dev
+maven-central-google = https://maven-central.storage-download.googleapis.com/maven2
 
-# ---- CNB 制品库（storm / star-ui 等 com.zxhhyj 制品的新家；读取免认证） ----
+# ---- GitHub 静态 Maven 仓库（winlean 组织制品；读取免认证） ----
+winlean-maven = https://winlean.github.io/maven-repo
+
+# ---- CNB 制品库（storm / star-ui 等 com.zxhhyj 制品的旧仓库；读取免认证） ----
 cnb-maven = https://maven.cnb.cool/zxhhyj.com/maven/-/packages/
 
 # ---- 自建（Reposilite；读取免认证，发布用 publish token） ----
