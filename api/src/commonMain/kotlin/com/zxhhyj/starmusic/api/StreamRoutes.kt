@@ -19,7 +19,8 @@ import io.ktor.server.routing.options
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.cancellation.CancellationException
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeFully
@@ -96,7 +97,11 @@ fun Application.streamModule(
                     onWritten = { bytes ->
                         if (bytes > 0) withContext(NonCancellable) {
                             try {
-                                withTimeout(5_000L) { quotas.recordUsage(grant.userId, today(), bytes, 0) }
+                                if (withTimeoutOrNull(5_000L) { quotas.recordUsage(grant.userId, today(), bytes, 0); true } == null) {
+                                    println("[stream] timed out recording outgoing traffic")
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (_: Exception) {
                                 println("[stream] unable to record outgoing traffic")
                             }

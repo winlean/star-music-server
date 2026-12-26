@@ -1,5 +1,7 @@
 package com.zxhhyj.starmusic.admin
 
+import kotlin.coroutines.cancellation.CancellationException
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -69,6 +71,8 @@ fun ContentScreen(api: AdminApi) {
             tracks = if (reset) page.tracks else tracks + page.tracks
             trackTotal = page.total
             tracksLoaded = true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: strings.loadFailed
         } finally {
@@ -95,6 +99,8 @@ fun ContentScreen(api: AdminApi) {
             playlists = if (reset) page.playlists else playlists + page.playlists
             playlistTotal = page.total
             playlistsLoaded = true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: strings.loadFailed
         } finally {
@@ -121,6 +127,8 @@ fun ContentScreen(api: AdminApi) {
             plays = if (reset) page.events else plays + page.events
             playTotal = page.total
             playsLoaded = true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: strings.loadFailed
         } finally {
@@ -221,7 +229,7 @@ fun ContentScreen(api: AdminApi) {
                                         busy = true
                                         error = null
                                         scope.launch {
-                                            runCatching { api.restoreTrack(track.id) }
+                                            runSuspendCatching { api.restoreTrack(track.id) }
                                                 .onSuccess { loadTracks(true) }
                                                 .onFailure { error = it.message }
                                             busy = false
@@ -236,7 +244,7 @@ fun ContentScreen(api: AdminApi) {
                                         busy = true
                                         error = null
                                         scope.launch {
-                                            runCatching { api.deleteTrack(track.id) }
+                                            runSuspendCatching { api.deleteTrack(track.id) }
                                                 .onSuccess { loadTracks(true) }
                                                 .onFailure { error = it.message }
                                             busy = false

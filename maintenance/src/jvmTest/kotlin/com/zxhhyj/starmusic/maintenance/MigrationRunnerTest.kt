@@ -88,11 +88,10 @@ class MigrationRunnerTest {
     fun failsOnEmptyDatabase() = kotlinx.coroutines.runBlocking {
         val executor = FakeSchemaExecutor(hasTables = false)
 
-        val failure = runCatching { runner(executor).run() }
+        val error = assertFailsWith<IllegalStateException> { runner(executor).run() }
 
-        assertTrue(failure.isFailure)
         assertTrue(
-            failure.exceptionOrNull()!!.message!!.contains("schema.sql"),
+            error.message!!.contains("schema.sql"),
             "报错要说清楚该跑哪个文件",
         )
     }

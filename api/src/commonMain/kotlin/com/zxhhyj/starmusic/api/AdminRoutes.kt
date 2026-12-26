@@ -1,6 +1,7 @@
 package com.zxhhyj.starmusic.api
 
 import com.zxhhyj.music.protocol.AdminApiPaths
+import kotlin.coroutines.cancellation.CancellationException
 import com.zxhhyj.music.protocol.AdminOpsKinds
 import com.zxhhyj.music.protocol.admin.AdminAccountDto
 import com.zxhhyj.music.protocol.admin.AdminAccountListResponse
@@ -122,7 +123,7 @@ fun Application.adminModule(
             val now = nowMillis()
             try {
                 val session = adminAuth.login(body.email, body.password, now, body.totpCode)
-                runCatching {
+                try {
                     service.recordAudit(
                         session.adminId,
                         AdminService.ACTION_ADMIN_LOGIN,
@@ -130,6 +131,10 @@ fun Application.adminModule(
                         "role=${session.role} totp=${session.totpEnabled}",
                         now,
                     )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Best-effort audit logging.
                 }
                 call.respond(
                     AdminLoginResponse(
@@ -142,7 +147,7 @@ fun Application.adminModule(
                     ),
                 )
             } catch (e: AuthError) {
-                runCatching {
+                try {
                     service.recordAudit(
                         adminId = "login:${body.email.trim().lowercase().take(120)}",
                         action = AdminService.ACTION_ADMIN_LOGIN_FAILED,
@@ -150,6 +155,10 @@ fun Application.adminModule(
                         detail = e::class.simpleName,
                         now = now,
                     )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    // Best-effort audit logging.
                 }
                 throw e
             }

@@ -5,6 +5,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.delete
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * 用 COS 实现 [ObjectStorage]：批量删对象。
@@ -27,9 +28,13 @@ class CosObjectStorage(
                 objectKey = key,
                 keyTimeSeconds = clock()..(clock() + 300),
             )
-            val status = runCatching {
+            val status = try {
                 client.delete(url).let { it.status to it.bodyAsText() }
-            }.getOrNull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
 
             val ok = status != null &&
                     (status.first == HttpStatusCode.NoContent ||

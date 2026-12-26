@@ -23,6 +23,7 @@ import com.zxhhyj.starmusic.maintenance.ObjectGcRepository
 import com.zxhhyj.starmusic.maintenance.ReconcileService
 import com.zxhhyj.storm.crud.form
 import com.zxhhyj.storm.crud.insert
+import kotlin.coroutines.cancellation.CancellationException
 import com.zxhhyj.storm.database.ReadWriteDatabase
 import com.zxhhyj.storm.dsl.ConditionalExpression.Companion.eq
 import io.github.smyrgeorge.sqlx4k.ResultSet
@@ -513,6 +514,8 @@ class PgAdminOpsRunner(
                 "reconcile" -> reconcile.reconcileAll().toString()
                 else -> error("unknown ops kind: $kind")
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             status = "failed"
             summary = e.message ?: e::class.simpleName ?: "error"

@@ -1,5 +1,7 @@
 package com.zxhhyj.starmusic.admin
 
+import kotlin.coroutines.cancellation.CancellationException
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -136,6 +138,8 @@ fun LoginScreen(
                                         val api = AdminApi(baseUrl.ifBlank { "" })
                                         api.login(email.trim(), password, totpCode)
                                         onLoggedIn(api)
+                                    } catch (e: CancellationException) {
+                                        throw e
                                     } catch (e: Exception) {
                                         error = when {
                                             e is AdminApiException && e.status == 401 &&

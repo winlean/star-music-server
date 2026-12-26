@@ -28,6 +28,7 @@ import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import kotlinx.serialization.Serializable
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * 曲库的延伸能力：搜索、歌词、歌单、播放上报。
@@ -166,7 +167,13 @@ private fun Playlist.toDto(): PlaylistDto = PlaylistDto(
 
 private suspend fun Playlist.toDto(service: LibraryService): PlaylistDto {
     val tracks = entries.mapNotNull { entry ->
-        runCatching { service.track(userId, entry.trackId) }.getOrNull()?.toDto()
+        try {
+            service.track(userId, entry.trackId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }?.toDto()
     }
     return PlaylistDto(
         id = id,

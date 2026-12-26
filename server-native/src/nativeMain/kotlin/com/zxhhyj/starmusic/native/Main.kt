@@ -23,6 +23,7 @@ import com.zxhhyj.starmusic.auth.Base64Url
 import com.zxhhyj.starmusic.auth.AdminAuthService
 import com.zxhhyj.starmusic.auth.AuthService
 import com.zxhhyj.starmusic.auth.Pbkdf2PasswordHasher
+import kotlin.coroutines.cancellation.CancellationException
 import com.zxhhyj.starmusic.auth.SecureRandomSource
 import com.zxhhyj.starmusic.billing.HuaweiIapJwsConfig
 import com.zxhhyj.starmusic.library.AdminService
@@ -476,24 +477,24 @@ private fun runWorker(config: ServerConfig, db: ServerDatabase) {
         while (true) {
             val now = epochMillis()
             var started = epochMillis()
-            runCatching { maintenance.purgeStaleUploads(now) }
+            runSuspendCatching { maintenance.purgeStaleUploads(now) }
                 .onSuccess { if (!it.nothingToDo) println("[worker] 清理 stale uploads: $it") }
                 .onFailure { println("[worker] stale uploads 失败：${it.message}") }
                 .let { recordWorkerRun(ops, "purge-uploads", started, it) }
             started = epochMillis()
-            runCatching { maintenance.purgeDeletedTracks(now) }
+            runSuspendCatching { maintenance.purgeDeletedTracks(now) }
                 .onSuccess { if (!it.nothingToDo) println("[worker] 清理软删曲目: $it") }
                 .onFailure { println("[worker] 软删曲目失败：${it.message}") }
                 .let { recordWorkerRun(ops, "purge-tracks", started, it) }
             started = epochMillis()
-            runCatching { maintenance.purgeOrphanObjects(PgObjectGcRepository(db.storm)) }
+            runSuspendCatching { maintenance.purgeOrphanObjects(PgObjectGcRepository(db.storm)) }
                 .onSuccess { if (!it.nothingToDo) println("[worker] 回收孤儿对象: $it") }
                 .onFailure { println("[worker] 孤儿对象回收失败：${it.message}") }
                 .let { recordWorkerRun(ops, "purge-gc", started, it) }
 
             if (now - lastReconcile >= RECONCILE_INTERVAL_MILLIS) {
                 started = epochMillis()
-                runCatching { reconcile.reconcileAll() }
+                runSuspendCatching { reconcile.reconcileAll() }
                     .onSuccess {
                         lastReconcile = now
                         println("[worker] 存储对账：检查 ${it.usersExamined} 人，修正 ${it.usersCorrected} 人，" +
@@ -508,6 +509,14 @@ private fun runWorker(config: ServerConfig, db: ServerDatabase) {
     }
 }
 
+private inline fun <R> runSuspendCatching(block: () -> R): Result<R> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    Result.failure(e)
+}
+
 /** 把 Worker 每轮任务的结果写入 t_ops_run，后台运维面板即可看到真实运行历史。 */
 private suspend fun recordWorkerRun(
     ops: PgAdminOpsRepository,
@@ -515,7 +524,7 @@ private suspend fun recordWorkerRun(
     startedAt: Long,
     outcome: Result<*>,
 ) {
-    runCatching {
+    runSuspendCatching {
         if (outcome.isSuccess) {
             ops.recordRun(kind, "success", outcome.getOrNull().toString().take(2000), "worker", startedAt, epochMillis())
         } else {

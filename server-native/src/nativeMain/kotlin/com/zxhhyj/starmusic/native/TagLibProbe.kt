@@ -13,6 +13,7 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.usePinned
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 import platform.posix.O_CREAT
 import platform.posix.O_EXCL
@@ -67,6 +68,8 @@ internal object TagLibProbe {
             } else {
                 tags
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             null
         }
@@ -97,6 +100,10 @@ internal object TagLibProbe {
             }
             close(fd)
             return path
+        } catch (e: CancellationException) {
+            close(fd)
+            unlink(path)
+            throw e
         } catch (_: Exception) {
             close(fd)
             unlink(path)

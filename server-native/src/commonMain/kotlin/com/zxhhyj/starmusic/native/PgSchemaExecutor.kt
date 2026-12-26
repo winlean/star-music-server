@@ -9,6 +9,7 @@ import com.zxhhyj.storm.database.ReadWriteDatabase
 import com.zxhhyj.storm.schema.int
 import com.zxhhyj.storm.schema.long
 import com.zxhhyj.storm.schema.varchar
+import kotlin.coroutines.cancellation.CancellationException
 
 /** 迁移登记表。由 [PgSchemaExecutor.ensureMigrationTable] 建出来。 */
 object SchemaMigrationTable : com.zxhhyj.storm.schema.Table("schema_migrations") {
@@ -51,8 +52,14 @@ class PgSchemaExecutor(private val db: ReadWriteDatabase) : SchemaExecutor {
      * 不查 `information_schema` 是因为 Storm 没有裸查询接口；退一步用 DSL 试一次，
      * 表不存在会抛异常，正好当成 false。
      */
-    override suspend fun hasBaselineTables(): Boolean =
-        runCatching { db.form(UserTable).select(UserTable.id).limit(1).toList() }.isSuccess
+    override suspend fun hasBaselineTables(): Boolean = try {
+        db.form(UserTable).select(UserTable.id).limit(1).toList()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        false
+    }
 
     override suspend fun execute(statement: String) {
         db.execSQL(statement, emptyList())

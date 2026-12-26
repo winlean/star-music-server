@@ -155,7 +155,7 @@ class AdminApi(baseUrl: String, initialToken: String? = null) {
     }
 
     suspend fun logout() {
-        runCatching {
+        runSuspendCatching {
             if (token != null) {
                 postUnit(AdminApiPaths.LOGOUT, handleUnauthorized = false)
             }
@@ -536,7 +536,7 @@ class AdminApi(baseUrl: String, initialToken: String? = null) {
     }
 
     private suspend fun HttpResponse.fail(handleUnauthorized: Boolean): Nothing {
-        val text = runCatching { bodyAsText() }.getOrDefault("")
+        val text = runSuspendCatching { bodyAsText() }.getOrDefault("")
         val statusCode = status.value
         if (statusCode == 401 && handleUnauthorized) {
             token = null

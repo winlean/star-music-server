@@ -93,7 +93,7 @@ fun AccountScreen(api: AdminApi, onBack: () -> Unit) {
                         error = null
                         notice = null
                         scope.launch {
-                            runCatching { api.changePassword(currentPassword, newPassword) }
+                            runSuspendCatching { api.changePassword(currentPassword, newPassword) }
                                 .onSuccess {
                                     email = it.email
                                     role = it.role
@@ -132,7 +132,7 @@ fun AccountScreen(api: AdminApi, onBack: () -> Unit) {
                             error = null
                             notice = null
                             scope.launch {
-                                runCatching { api.totpDisable(totpPassword) }
+                                runSuspendCatching { api.totpDisable(totpPassword) }
                                     .onSuccess {
                                         totpPassword = ""
                                         totpEnabled = false
@@ -155,7 +155,7 @@ fun AccountScreen(api: AdminApi, onBack: () -> Unit) {
                             error = null
                             notice = null
                             scope.launch {
-                                runCatching { api.totpSetup() }
+                                runSuspendCatching { api.totpSetup() }
                                     .onSuccess { setup = it }
                                     .onFailure { error = it.message }
                                 busy = false
@@ -182,7 +182,7 @@ fun AccountScreen(api: AdminApi, onBack: () -> Unit) {
                                 error = null
                                 notice = null
                                 scope.launch {
-                                    runCatching { api.totpEnable(pending.secret, totpCode) }
+                                    runSuspendCatching { api.totpEnable(pending.secret, totpCode) }
                                         .onSuccess {
                                             totpCode = ""
                                             totpEnabled = true

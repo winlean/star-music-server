@@ -28,6 +28,8 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.cancellation.CancellationException
 
 const val MAX_UPLOAD_BYTES: Long = 512L * 1024L * 1024L
 
@@ -198,7 +200,11 @@ fun Application.uploadModule(
             uploadUser?.let { userId ->
                 if (receivedBytes > 0L) withContext(NonCancellable) {
                     try {
-                        withTimeout(5_000L) { quotas.recordUsage(userId, today(), 0L, receivedBytes) }
+                        if (withTimeoutOrNull(5_000L) { quotas.recordUsage(userId, today(), 0L, receivedBytes); true } == null) {
+                            println("[upload] timed out recording incoming traffic")
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Exception) {
                         println("[upload] unable to record incoming traffic")
                     }

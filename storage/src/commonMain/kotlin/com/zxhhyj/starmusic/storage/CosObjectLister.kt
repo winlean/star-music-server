@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
+import kotlin.coroutines.cancellation.CancellationException
 
 /** 列举出来的一个对象。 */
 data class CosObjectInfo(val key: String, val sizeBytes: Long)
@@ -44,9 +45,14 @@ class CosObjectLister(
         }
         val now = clock()
         val url = CosSigner.presignedUrl(config, "get", "/", query, now..(now + 300))
-        val response = runCatching { client.get(url) }
-            .onFailure { println("[cos] ListObjectsV2 失败：${it::class.simpleName}: ${it.message}") }
-            .getOrNull() ?: return null
+        val response = try {
+            client.get(url)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            println("[cos] ListObjectsV2 失败：${e::class.simpleName}: ${e.message}")
+            return null
+        }
 
         if (response.status != HttpStatusCode.OK) {
             println("[cos] ListObjectsV2 $prefix -> ${response.status}")

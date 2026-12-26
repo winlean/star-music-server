@@ -21,6 +21,7 @@ import io.github.smyrgeorge.sqlx4k.ResultSet
 import io.github.smyrgeorge.sqlx4k.Statement
 import io.github.smyrgeorge.sqlx4k.impl.extensions.asLong
 import io.github.smyrgeorge.sqlx4k.postgres.PostgreSQL
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * 曲库仓储（PostgreSQL，Storm DSL）。
@@ -316,6 +317,8 @@ class PgPlanRepository(private val db: ReadWriteDatabase) : PlanRepository {
                 this[PlanTable.huaweiProductType] = plan.huaweiProductType
             }
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             println("[plan] 创建套餐失败：${e::class.simpleName}: ${e.message}")
             false

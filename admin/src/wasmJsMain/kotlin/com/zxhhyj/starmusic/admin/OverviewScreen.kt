@@ -1,5 +1,7 @@
 package com.zxhhyj.starmusic.admin
 
+import kotlin.coroutines.cancellation.CancellationException
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -65,6 +67,8 @@ fun OverviewScreen(api: AdminApi) {
             runs = api.opsRuns().runs
             orphans = api.orphans().objects
             uploads = api.pendingUploads().uploads
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: strings.loadFailed
         } finally {
@@ -302,7 +306,7 @@ private fun OverviewLine(text: String) {
 
 /** 返回 null 表示成功，否则返回要展示的错误文案。 */
 private suspend fun runOps(api: AdminApi, kind: String, strings: AdminStrings): String? =
-    runCatching { api.runOps(kind) }.fold(
+    runSuspendCatching { api.runOps(kind) }.fold(
         onSuccess = { null },
         onFailure = { error ->
             if (error is AdminApiException && error.status == 503) {

@@ -8,6 +8,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * 上传与播放。
@@ -134,10 +136,12 @@ class TransferService(
         } catch (error: Throwable) {
             if (reserved) withContext(NonCancellable) {
                 try {
-                    withTimeout(CLEANUP_TIMEOUT_MILLIS) {
+                    withTimeoutOrNull(CLEANUP_TIMEOUT_MILLIS) {
                         // 若 complete 已提交或 worker 已接管，不得再删除对象。
                         val cancelled = try {
                             uploads.cancel(upload)
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (cancelError: Throwable) {
                             error.addSuppressed(cancelError)
                             false
@@ -149,6 +153,8 @@ class TransferService(
                                     try {
                                         orphanObject(key, userId, reason)
                                         return true
+                                    } catch (e: CancellationException) {
+                                        throw e
                                     } catch (enqueueError: Throwable) {
                                         lastError = enqueueError
                                     }
@@ -158,6 +164,8 @@ class TransferService(
                             }
                             suspend fun deleteQuietly(key: String): Boolean = try {
                                 deleteObject(key)
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (deleteError: Throwable) {
                                 error.addSuppressed(deleteError)
                                 false
@@ -183,6 +191,8 @@ class TransferService(
                             }
                         }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (cleanupError: Throwable) {
                     error.addSuppressed(cleanupError)
                 }

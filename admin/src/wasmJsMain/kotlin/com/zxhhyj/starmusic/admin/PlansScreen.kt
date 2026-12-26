@@ -57,7 +57,7 @@ fun PlansScreen(api: AdminApi) {
     val scope = rememberCoroutineScope()
 
     suspend fun reload() {
-        runCatching { api.plans() }
+        runSuspendCatching { api.plans() }
             .onSuccess {
                 plans = it.plans
                 enforced = it.deviceLimitEnforced
@@ -230,7 +230,7 @@ private fun NewPlanEditor(api: AdminApi, onCreated: () -> Unit) {
                     busy = true
                     error = null
                     scope.launch {
-                        runCatching {
+                        runSuspendCatching {
                             api.createPlan(
                                 AdminCreatePlanRequest(
                                     code = code.trim().lowercase(),
@@ -363,7 +363,7 @@ private fun PlanEditor(
                         busy = true
                         error = null
                         scope.launch {
-                            runCatching {
+                            runSuspendCatching {
                                 api.updatePlan(
                                     plan.copy(
                                         name = name.trim(),
@@ -393,7 +393,7 @@ private fun PlanEditor(
                         busy = true
                         error = null
                         scope.launch {
-                            runCatching { api.deletePlan(plan.code) }
+                            runSuspendCatching { api.deletePlan(plan.code) }
                                 .onSuccess { onDeleted() }
                                 .onFailure { error = it.message }
                             busy = false

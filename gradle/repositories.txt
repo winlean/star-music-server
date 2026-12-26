@@ -15,6 +15,7 @@ maven-central-google = https://maven-central.storage-download.googleapis.com/mav
 
 # ---- GitHub 静态 Maven 仓库（winlean 组织制品；读取免认证） ----
 winlean-maven = https://winlean.github.io/maven-repo
+winlean-level = https://winlean.github.io/level
 
 # ---- CNB 制品库（storm / star-ui 等 com.zxhhyj 制品的旧仓库；读取免认证） ----
 cnb-maven = https://maven.cnb.cool/zxhhyj.com/maven/-/packages/

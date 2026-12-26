@@ -23,6 +23,7 @@ import com.zxhhyj.storm.dsl.ConditionalExpression.Companion.eq
 import com.zxhhyj.storm.dsl.SortOrder
 import io.github.smyrgeorge.sqlx4k.ResultSet
 import io.github.smyrgeorge.sqlx4k.Statement
+import kotlin.coroutines.cancellation.CancellationException
 import io.github.smyrgeorge.sqlx4k.impl.extensions.asLong
 import io.github.smyrgeorge.sqlx4k.postgres.PostgreSQL
 
@@ -91,6 +92,8 @@ class PgAdminAccountRepository(
             account.totpSecret?.let { this[AdminTable.totpSecret] = it }
         }
         true
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         println("[admin] 创建管理员失败：${e::class.simpleName}: ${e.message}")
         false

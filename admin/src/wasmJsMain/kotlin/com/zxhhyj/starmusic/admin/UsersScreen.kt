@@ -1,5 +1,7 @@
 package com.zxhhyj.starmusic.admin
 
+import kotlin.coroutines.cancellation.CancellationException
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -101,6 +103,8 @@ fun UsersScreen(api: AdminApi) {
             nextCursor = page.nextCursor
             total = page.total
             loaded = true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: strings.loadFailed
         } finally {
@@ -109,7 +113,7 @@ fun UsersScreen(api: AdminApi) {
     }
 
     LaunchedEffect(Unit) {
-        runCatching { api.plans() }.onSuccess { plans = it.plans }
+        runSuspendCatching { api.plans() }.onSuccess { plans = it.plans }
         load(true)
     }
 
@@ -159,7 +163,7 @@ fun UsersScreen(api: AdminApi) {
                             busy = true
                             error = null
                             scope.launch {
-                                runCatching {
+                                runSuspendCatching {
                                     api.exportUsers(
                                         query = query,
                                         status = currentStatus(),
@@ -396,17 +400,17 @@ private fun UserDetailPane(
     var tracks by remember { mutableStateOf<List<AdminTrackDto>?>(null) }
 
     suspend fun reloadSessions() {
-        runCatching { api.userSessions(user.id) }.onSuccess { sessions = it.sessions }.onFailure { error = it.message }
+        runSuspendCatching { api.userSessions(user.id) }.onSuccess { sessions = it.sessions }.onFailure { error = it.message }
     }
 
     suspend fun reloadTracks() {
-        runCatching { api.userTracks(user.id, includeDeleted = true) }
+        runSuspendCatching { api.userTracks(user.id, includeDeleted = true) }
             .onSuccess { tracks = it.tracks }
             .onFailure { error = it.message }
     }
 
     suspend fun reloadHistory() {
-        runCatching { api.subscriptionHistory(user.id) }.onSuccess { history = it.events }.onFailure { error = it.message }
+        runSuspendCatching { api.subscriptionHistory(user.id) }.onSuccess { history = it.events }.onFailure { error = it.message }
     }
 
     LaunchedEffect(user.id) {
@@ -417,15 +421,15 @@ private fun UserDetailPane(
         tracks = null
         error = null
         notice = null
-        runCatching { api.usage(user.id) }.onSuccess { usage = it }.onFailure { error = it.message }
+        runSuspendCatching { api.usage(user.id) }.onSuccess { usage = it }.onFailure { error = it.message }
         reloadHistory()
         reloadSessions()
-        runCatching { api.userDevices(user.id) }.onSuccess { devices = it.devices }.onFailure { error = it.message }
+        runSuspendCatching { api.userDevices(user.id) }.onSuccess { devices = it.devices }.onFailure { error = it.message }
         reloadTracks()
     }
 
     LaunchedEffect(Unit) {
-        runCatching {
+        runSuspendCatching {
             val response = api.plans()
             plans = response.plans
             deviceLimitEnforced = response.deviceLimitEnforced
@@ -486,7 +490,7 @@ private fun UserDetailPane(
                         error = null
                         notice = null
                         scope.launch {
-                            runCatching {
+                            runSuspendCatching {
                                 api.setUserStatus(user.id, if (user.status == "active") "disabled" else "active")
                             }.onSuccess(onUpdated).onFailure { error = it.message }
                             busy = false
@@ -505,7 +509,7 @@ private fun UserDetailPane(
                         error = null
                         notice = null
                         scope.launch {
-                            runCatching { api.sendResetCode(user.id) }
+                            runSuspendCatching { api.sendResetCode(user.id) }
                                 .onSuccess { notice = strings.resetCodeSent }
                                 .onFailure { error = it.message }
                             busy = false
@@ -538,7 +542,7 @@ private fun UserDetailPane(
                         error = null
                         notice = null
                         scope.launch {
-                            runCatching {
+                            runSuspendCatching {
                                 api.grantPlan(user.id, selectedPlan, days.toIntOrNull() ?: 0)
                             }.onSuccess {
                                 onUpdated(it)
@@ -556,7 +560,7 @@ private fun UserDetailPane(
                     busy = true
                     error = null
                     scope.launch {
-                        runCatching { api.revokePlan(user.id) }
+                        runSuspendCatching { api.revokePlan(user.id) }
                             .onSuccess {
                                 onUpdated(it)
                                 reloadHistory()
@@ -586,7 +590,7 @@ private fun UserDetailPane(
                         busy = true
                         error = null
                         scope.launch {
-                            runCatching {
+                            runSuspendCatching {
                                 api.setQuota(user.id, (quotaGb.toLongOrNull() ?: 0L) * GB)
                             }.onSuccess(onUpdated).onFailure { error = it.message }
                             busy = false
@@ -676,7 +680,7 @@ private fun UserDetailPane(
                             error = null
                             notice = null
                             scope.launch {
-                                runCatching { api.revokeUserSessions(user.id) }
+                                runSuspendCatching { api.revokeUserSessions(user.id) }
                                     .onSuccess { notice = strings.revokedCount(it.revoked); reloadSessions() }
                                     .onFailure { error = it.message }
                                 busy = false
@@ -719,7 +723,7 @@ private fun UserDetailPane(
                                         error = null
                                         notice = null
                                         scope.launch {
-                                            runCatching { api.revokeUserSession(user.id, session.id) }
+                                            runSuspendCatching { api.revokeUserSession(user.id, session.id) }
                                                 .onSuccess { reloadSessions() }
                                                 .onFailure { error = it.message }
                                             busy = false
@@ -797,7 +801,7 @@ private fun UserDetailPane(
                                     busy = true
                                     error = null
                                     scope.launch {
-                                        runCatching { api.restoreTrack(track.id) }
+                                        runSuspendCatching { api.restoreTrack(track.id) }
                                             .onSuccess { reloadTracks() }
                                             .onFailure { error = it.message }
                                         busy = false
@@ -811,7 +815,7 @@ private fun UserDetailPane(
                                     busy = true
                                     error = null
                                     scope.launch {
-                                        runCatching { api.deleteTrack(track.id) }
+                                        runSuspendCatching { api.deleteTrack(track.id) }
                                             .onSuccess { reloadTracks() }
                                             .onFailure { error = it.message }
                                         busy = false

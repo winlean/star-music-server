@@ -74,7 +74,7 @@ fun AnnouncementsScreen(api: AdminApi) {
     }
 
     suspend fun reloadAnnouncements() {
-        runCatching { api.announcements() }
+        runSuspendCatching { api.announcements() }
             .onSuccess {
                 announcements = it.announcements
                 announcementsLoaded = true
@@ -83,7 +83,7 @@ fun AnnouncementsScreen(api: AdminApi) {
     }
 
     suspend fun reloadTemplates() {
-        runCatching { api.emailTemplates() }
+        runSuspendCatching { api.emailTemplates() }
             .onSuccess {
                 templates = it.templates
                 templatesLoaded = true
@@ -188,7 +188,7 @@ fun AnnouncementsScreen(api: AdminApi) {
                                     expiresAt = expiresAtText.toLongOrNull(),
                                 )
                                 scope.launch {
-                                    runCatching {
+                                    runSuspendCatching {
                                         val current = editingId
                                         if (current == null) {
                                             api.createAnnouncement(request)
@@ -257,7 +257,7 @@ fun AnnouncementsScreen(api: AdminApi) {
                                         error = null
                                         notice = null
                                         scope.launch {
-                                            runCatching { api.deleteAnnouncement(item.id) }
+                                            runSuspendCatching { api.deleteAnnouncement(item.id) }
                                                 .onSuccess {
                                                     if (editingId == item.id) resetAnnouncementForm()
                                                     reloadAnnouncements()
@@ -347,7 +347,7 @@ private fun EmailTemplateEditor(
                         }
                         busy = true
                         scope.launch {
-                            runCatching {
+                            runSuspendCatching {
                                 api.updateEmailTemplate(
                                     template.code,
                                     AdminUpdateEmailTemplateRequest(

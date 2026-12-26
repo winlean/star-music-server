@@ -249,7 +249,9 @@ class AuthServiceLoginTest {
         val f = Fixture()
         f.registerUser()
         repeat(5) {
-            runCatching { f.service.login("a@b.com", "wrong password here", "dev-2") }
+            assertFailsWith<AuthError.WrongPassword> {
+                f.service.login("a@b.com", "wrong password here", "dev-2")
+            }
         }
         f.clock.advance(16 * 60 * 1000)
         val result = f.service.login("a@b.com", "correct horse battery", "dev-2")

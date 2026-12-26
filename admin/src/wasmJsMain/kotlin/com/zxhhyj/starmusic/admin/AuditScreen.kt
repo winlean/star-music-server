@@ -1,5 +1,7 @@
 package com.zxhhyj.starmusic.admin
 
+import kotlin.coroutines.cancellation.CancellationException
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -77,6 +79,8 @@ fun AuditScreen(api: AdminApi) {
             )
             entries = if (reset) page.entries else entries + page.entries
             total = page.total
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: strings.loadFailed
         } finally {
@@ -143,7 +147,7 @@ fun AuditScreen(api: AdminApi) {
                     busy = true
                     error = null
                     scope.launch {
-                        runCatching {
+                        runSuspendCatching {
                             api.exportAudit(
                                 adminId = currentAdminId(),
                                 action = currentAction(),

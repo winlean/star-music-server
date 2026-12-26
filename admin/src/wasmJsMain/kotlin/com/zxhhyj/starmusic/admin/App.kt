@@ -84,7 +84,7 @@ private fun AdminSession(
         if (stored != null) {
             val restored = AdminApi(stored.baseUrl, stored.token)
             restored.onUnauthorized = clearSession
-            runCatching { restored.me() }
+            runSuspendCatching { restored.me() }
                 .onSuccess { api = restored }
                 .onFailure { restored.clearLocalSession() }
         }

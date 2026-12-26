@@ -1,5 +1,7 @@
 package com.zxhhyj.starmusic.auth
 
+import kotlin.coroutines.cancellation.CancellationException
+
 /** 一次成功认证的结果。accessToken 由 API 层换发 JWT，领域层只发不透明令牌。 */
 data class AuthResult(
     val userId: String,
@@ -175,8 +177,13 @@ class AuthService(
             )
         )
         // 记录设备但不做任何拦截（设备数上限当前未启用）。
-        runCatching { devices.record(user.id, deviceId, now) }
-            .onFailure { println("[auth] 记录设备失败：${it::class.simpleName}: ${it.message}") }
+        try {
+            devices.record(user.id, deviceId, now)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            println("[auth] 记录设备失败：${e::class.simpleName}: ${e.message}")
+        }
         return AuthResult(user.id, access, refresh, expiresAt)
     }
 

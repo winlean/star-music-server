@@ -15,9 +15,9 @@ pluginManagement {
             }
             maven(repoCatalog.getValue("maven-central-google"))
             gradlePluginPortal()
-            listOf("compose-dev", "jetbrains-cache").forEach { maven(repoCatalog.getValue(it)) }
+            listOf("winlean-level", "compose-dev", "jetbrains-cache").forEach { maven(repoCatalog.getValue(it)) }
         } else {
-            listOf("aliyun-plugins", "aliyun-public", "aliyun-google", "compose-dev", "jetbrains-cache", "google")
+            listOf("winlean-level", "aliyun-plugins", "aliyun-public", "aliyun-google", "compose-dev", "jetbrains-cache", "google")
                 .forEach { maven(repoCatalog.getValue(it)) }
         }
     }
@@ -41,11 +41,11 @@ dependencyResolutionManagement {
             }
             maven(repoCatalog.getValue("maven-central-google"))
             mavenCentral()
-            listOf("winlean-maven", "cnb-maven", "compose-dev", "jetbrains-cache")
+            listOf("winlean-maven", "winlean-level", "cnb-maven", "compose-dev", "jetbrains-cache")
                 .forEach { maven(repoCatalog.getValue(it)) }
         } else {
             mavenLocal()
-            listOf("winlean-maven", "cnb-maven", "maven-central", "zxhhyj", "compose-dev", "jetbrains-cache", "google")
+            listOf("winlean-maven", "winlean-level", "cnb-maven", "maven-central", "zxhhyj", "compose-dev", "jetbrains-cache", "google")
                 .forEach { maven(repoCatalog.getValue(it)) }
         }
     }
@@ -62,3 +62,4 @@ include(":maintenance")
 include(":notify")
 include(":server-native")
 include(":admin")
+include(":level-rules")

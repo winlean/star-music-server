@@ -58,6 +58,8 @@ starUi = "0.1.0-SNAPSHOT"
 taglibVersion = "0.1.0-SNAPSHOT"
 # 桥接 SDK（winlean/maven-repo 快照）
 starMusicSdk = "0.1.0-SNAPSHOT"
+# level K2 编译期分析与证明内核
+level = "0.1.0-SNAPSHOT"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
@@ -145,12 +147,15 @@ sqlx4k-postgres = { module = "io.github.smyrgeorge:sqlx4k-postgres", version.ref
 compose-multiplatform-export = { module = "org.jetbrains.compose.export:export", version.ref = "composeMultiplatform" }
 
 taglib = { module = "com.zxhhyj:taglib", version.ref = "taglibVersion" }
+level-api = { module = "com.zxhhyj:level-api", version.ref = "level" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
 androidLibrary = { id = "com.android.library", version.ref = "agp" }
 androidKotlinMultiplatformLibrary = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
+kotlinJvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+level = { id = "com.zxhhyj.level", version.ref = "level" }
 composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
 composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlinSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

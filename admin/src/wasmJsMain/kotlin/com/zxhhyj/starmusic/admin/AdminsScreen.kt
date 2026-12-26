@@ -52,7 +52,7 @@ fun AdminsScreen(api: AdminApi) {
 
     suspend fun reload() {
         error = null
-        runCatching { api.admins() }
+        runSuspendCatching { api.admins() }
             .onSuccess {
                 admins = it.admins
                 loaded = true
@@ -207,7 +207,7 @@ private fun NewAdminSection(
                     localError = null
                     onError(null)
                     scope.launch {
-                        runCatching { api.createAdmin(email.trim(), password, role) }
+                        runSuspendCatching { api.createAdmin(email.trim(), password, role) }
                             .onSuccess {
                                 email = ""
                                 password = ""
@@ -285,7 +285,7 @@ private fun AdminDetailSection(
                     error = null
                     notice = null
                     scope.launch {
-                        runCatching { api.updateAdmin(admin.id, role, null) }
+                        runSuspendCatching { api.updateAdmin(admin.id, role, null) }
                             .onSuccess(onUpdated)
                             .onFailure { fail(it) }
                         busy = false
@@ -304,7 +304,7 @@ private fun AdminDetailSection(
                     error = null
                     notice = null
                     scope.launch {
-                        runCatching { api.updateAdmin(admin.id, null, !admin.disabled) }
+                        runSuspendCatching { api.updateAdmin(admin.id, null, !admin.disabled) }
                             .onSuccess(onUpdated)
                             .onFailure { fail(it) }
                         busy = false
@@ -324,7 +324,7 @@ private fun AdminDetailSection(
                     error = null
                     notice = null
                     scope.launch {
-                        runCatching { api.deleteAdmin(admin.id) }
+                        runSuspendCatching { api.deleteAdmin(admin.id) }
                             .onSuccess { onDeleted() }
                             .onFailure { fail(it) }
                         busy = false
@@ -352,7 +352,7 @@ private fun AdminDetailSection(
                     error = null
                     notice = null
                     scope.launch {
-                        runCatching { api.resetAdminPassword(admin.id, newPassword) }
+                        runSuspendCatching { api.resetAdminPassword(admin.id, newPassword) }
                             .onSuccess {
                                 newPassword = ""
                                 notice = strings.resetPasswordDone
