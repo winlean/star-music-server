@@ -6,6 +6,12 @@ plugins {
     alias(libs.plugins.level) apply false
 }
 
+allprojects {
+    configurations.configureEach {
+        resolutionStrategy.cacheChangingModulesFor(0, "seconds")
+    }
+}
+
 subprojects {
     plugins.withId("org.jetbrains.kotlin.multiplatform") {
         apply(plugin = "com.zxhhyj.level")
