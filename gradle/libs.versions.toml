@@ -149,6 +149,8 @@ compose-multiplatform-export = { module = "org.jetbrains.compose.export:export",
 taglib = { module = "com.zxhhyj:taglib", version.ref = "taglibVersion" }
 level-rule-noSwallowCancellation = { module = "com.zxhhyj:level-rule-no-swallow-cancellation", version.ref = "level" }
 level-rule-noGlobalScope = { module = "com.zxhhyj:level-rule-no-global-scope", version.ref = "level" }
+level-rule-nonCancellableCleanup = { module = "com.zxhhyj:level-rule-non-cancellable-cleanup", version.ref = "level" }
+level-rule-noCatchThrowable = { module = "com.zxhhyj:level-rule-no-catch-throwable", version.ref = "level" }
 level-rule-noDivByZero = { module = "com.zxhhyj:level-rule-no-div-by-zero", version.ref = "level" }
 level-rule-requireAndCheck = { module = "com.zxhhyj:level-rule-require-and-check", version.ref = "level" }
 

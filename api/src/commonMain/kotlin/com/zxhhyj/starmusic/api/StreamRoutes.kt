@@ -95,7 +95,7 @@ fun Application.streamModule(
                     ),
                     onChunk = { loadMeter?.sent(it) },
                     onWritten = { bytes ->
-                        if (bytes > 0) withContext(NonCancellable) {
+                        if (bytes > 0) {
                             try {
                                 if (withTimeoutOrNull(5_000L) { quotas.recordUsage(grant.userId, today(), bytes, 0); true } == null) {
                                     println("[stream] timed out recording outgoing traffic")
@@ -162,7 +162,7 @@ private suspend fun ApplicationCall.respondStream(
             } finally {
                 // 客户端中途断开时 read/write 会抛，已经发出去的字节仍然要记账。
                 payload.channel.cancel(null)
-                onWritten(written)
+                withContext(NonCancellable) { onWritten(written) }
             }
         }
     }

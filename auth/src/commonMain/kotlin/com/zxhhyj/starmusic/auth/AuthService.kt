@@ -181,7 +181,7 @@ class AuthService(
             devices.record(user.id, deviceId, now)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: Exception) {
             println("[auth] 记录设备失败：${e::class.simpleName}: ${e.message}")
         }
         return AuthResult(user.id, access, refresh, expiresAt)

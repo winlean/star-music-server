@@ -57,7 +57,7 @@ class PgSchemaExecutor(private val db: ReadWriteDatabase) : SchemaExecutor {
         true
     } catch (e: CancellationException) {
         throw e
-    } catch (_: Throwable) {
+    } catch (_: Exception) {
         false
     }
 

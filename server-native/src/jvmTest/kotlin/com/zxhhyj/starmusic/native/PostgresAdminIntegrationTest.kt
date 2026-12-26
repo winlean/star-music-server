@@ -172,7 +172,7 @@ class PostgresAdminIntegrationTest {
             block()
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             // Best-effort test fixture cleanup.
         }
     }

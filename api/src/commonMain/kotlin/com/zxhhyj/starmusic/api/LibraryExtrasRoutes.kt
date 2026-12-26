@@ -171,7 +171,7 @@ private suspend fun Playlist.toDto(service: LibraryService): PlaylistDto {
             service.track(userId, entry.trackId)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             null
         }?.toDto()
     }

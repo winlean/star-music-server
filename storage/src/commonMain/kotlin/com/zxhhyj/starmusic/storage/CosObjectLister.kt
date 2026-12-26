@@ -49,7 +49,7 @@ class CosObjectLister(
             client.get(url)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: Exception) {
             println("[cos] ListObjectsV2 失败：${e::class.simpleName}: ${e.message}")
             return null
         }

@@ -46,6 +46,8 @@ class TransferService(
     private val orphanObject: suspend (key: String, userId: String, reason: String) -> Unit = { _, _, _ -> },
 ) {
 
+    // 配额预占与上传落库提交需要在数据库超时边界内保持原子性，避免中断后遗留孤儿预占或已写对象未入库。
+    @Suppress("level:nonCancellableCleanup")
     suspend fun relayUpload(
         userId: String,
         sizeBytes: Long,
@@ -142,7 +144,7 @@ class TransferService(
                             uploads.cancel(upload)
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (cancelError: Throwable) {
+                        } catch (cancelError: Exception) {
                             error.addSuppressed(cancelError)
                             false
                         }
@@ -155,7 +157,7 @@ class TransferService(
                                         return true
                                     } catch (e: CancellationException) {
                                         throw e
-                                    } catch (enqueueError: Throwable) {
+                                    } catch (enqueueError: Exception) {
                                         lastError = enqueueError
                                     }
                                 }
@@ -166,7 +168,7 @@ class TransferService(
                                 deleteObject(key)
                             } catch (e: CancellationException) {
                                 throw e
-                            } catch (deleteError: Throwable) {
+                            } catch (deleteError: Exception) {
                                 error.addSuppressed(deleteError)
                                 false
                             }
@@ -193,7 +195,7 @@ class TransferService(
                     }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (cleanupError: Throwable) {
+                } catch (cleanupError: Exception) {
                     error.addSuppressed(cleanupError)
                 }
             }

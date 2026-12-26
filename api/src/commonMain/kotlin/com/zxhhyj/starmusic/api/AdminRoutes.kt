@@ -133,7 +133,7 @@ fun Application.adminModule(
                     )
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Throwable) {
+                } catch (_: Exception) {
                     // Best-effort audit logging.
                 }
                 call.respond(
@@ -157,7 +157,7 @@ fun Application.adminModule(
                     )
                 } catch (ce: CancellationException) {
                     throw ce
-                } catch (_: Throwable) {
+                } catch (_: Exception) {
                     // Best-effort audit logging.
                 }
                 throw e

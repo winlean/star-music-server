@@ -32,7 +32,7 @@ class CosObjectStorage(
                 client.delete(url).let { it.status to it.bodyAsText() }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 null
             }
 

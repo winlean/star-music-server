@@ -18,6 +18,8 @@ subprojects {
         dependencies {
             add("levelRule", libs.level.rule.noSwallowCancellation)
             add("levelRule", libs.level.rule.noGlobalScope)
+            add("levelRule", libs.level.rule.nonCancellableCleanup)
+            add("levelRule", libs.level.rule.noCatchThrowable)
             add("levelRule", libs.level.rule.noDivByZero)
             add("levelRule", libs.level.rule.requireAndCheck)
         }
