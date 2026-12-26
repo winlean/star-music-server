@@ -147,13 +147,15 @@ sqlx4k-postgres = { module = "io.github.smyrgeorge:sqlx4k-postgres", version.ref
 compose-multiplatform-export = { module = "org.jetbrains.compose.export:export", version.ref = "composeMultiplatform" }
 
 taglib = { module = "com.zxhhyj:taglib", version.ref = "taglibVersion" }
-level-api = { module = "com.zxhhyj:level-api", version.ref = "level" }
+level-rule-noSwallowCancellation = { module = "com.zxhhyj:level-rule-no-swallow-cancellation", version.ref = "level" }
+level-rule-noGlobalScope = { module = "com.zxhhyj:level-rule-no-global-scope", version.ref = "level" }
+level-rule-noDivByZero = { module = "com.zxhhyj:level-rule-no-div-by-zero", version.ref = "level" }
+level-rule-requireAndCheck = { module = "com.zxhhyj:level-rule-require-and-check", version.ref = "level" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
 androidLibrary = { id = "com.android.library", version.ref = "agp" }
 androidKotlinMultiplatformLibrary = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
-kotlinJvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 level = { id = "com.zxhhyj.level", version.ref = "level" }
 composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
