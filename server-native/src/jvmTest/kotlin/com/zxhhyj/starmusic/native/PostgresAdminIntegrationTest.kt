@@ -2,6 +2,8 @@
 
 package com.zxhhyj.starmusic.native
 
+import kotlin.coroutines.cancellation.CancellationException
+
 import com.zxhhyj.starmusic.auth.AdminAccount
 import com.zxhhyj.starmusic.auth.UserRecord
 import com.zxhhyj.starmusic.library.AdminUserFilter
@@ -154,14 +156,24 @@ class PostgresAdminIntegrationTest {
             assertTrue(adminAccounts.delete(adminId))
             assertNull(adminAccounts.findById(adminId))
         } finally {
-            runCatching { db.storm.execSQL("DELETE FROM t_audit WHERE admin_id = ?", listOf(adminId)) }
-            runCatching { db.storm.execSQL("DELETE FROM t_announcement WHERE id = ?", listOf(announcementId)) }
-            runCatching { db.storm.execSQL("DELETE FROM t_email_template WHERE code = ?", listOf(templateCode)) }
-            runCatching { db.storm.execSQL("DELETE FROM t_admin WHERE id = ?", listOf(adminId)) }
-            runCatching { db.storm.execSQL("DELETE FROM t_track WHERE id = ?", listOf("trk_$tag")) }
+            cleanupQuietly { db.storm.execSQL("DELETE FROM t_audit WHERE admin_id = ?", listOf(adminId)) }
+            cleanupQuietly { db.storm.execSQL("DELETE FROM t_announcement WHERE id = ?", listOf(announcementId)) }
+            cleanupQuietly { db.storm.execSQL("DELETE FROM t_email_template WHERE code = ?", listOf(templateCode)) }
+            cleanupQuietly { db.storm.execSQL("DELETE FROM t_admin WHERE id = ?", listOf(adminId)) }
+            cleanupQuietly { db.storm.execSQL("DELETE FROM t_track WHERE id = ?", listOf("trk_$tag")) }
             for (u in listOf(u1, u2)) {
-                runCatching { db.storm.execSQL("DELETE FROM t_user WHERE id = ?", listOf(u)) }
+                cleanupQuietly { db.storm.execSQL("DELETE FROM t_user WHERE id = ?", listOf(u)) }
             }
+        }
+    }
+
+    private suspend fun cleanupQuietly(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Best-effort test fixture cleanup.
         }
     }
 }

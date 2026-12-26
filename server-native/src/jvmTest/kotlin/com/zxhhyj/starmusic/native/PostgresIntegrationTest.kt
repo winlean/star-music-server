@@ -570,8 +570,9 @@ class PostgresIntegrationTest {
                 createdAt = now,
             )
             // 全站只剩 999 字节：必须拒绝，不能只靠单用户额度。
-            val exhausted = runCatching { uploads.reserve(upload, false, totalCapacityBytes = 999L) }
-            assertEquals(TransferError.CapacityExhausted, exhausted.exceptionOrNull())
+            kotlin.test.assertFailsWith<TransferError.CapacityExhausted> {
+                uploads.reserve(upload, false, totalCapacityBytes = 999L)
+            }
             assertEquals(0L, PgUserQuotaRepository(db.storm).quota(userId).pendingBytes)
             assertEquals(0, uploadRows(db, userId))
         } finally {
