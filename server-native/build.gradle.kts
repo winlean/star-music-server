@@ -79,3 +79,12 @@ kotlin {
         }
     }
 }
+
+// 仅使用 JVM 测试类路径，不打入 Native 发布制品。
+val jvmTestCompilation = kotlin.targets.getByName("jvm").compilations.getByName("test")
+tasks.register<JavaExec>("runAndroidUiTestServer") {
+    group = "verification"
+    classpath(jvmTestCompilation.output.allOutputs, jvmTestCompilation.runtimeDependencyFiles)
+    mainClass.set("com.zxhhyj.starmusic.native.AndroidUiTestServerKt")
+    maxHeapSize = "256m"
+}

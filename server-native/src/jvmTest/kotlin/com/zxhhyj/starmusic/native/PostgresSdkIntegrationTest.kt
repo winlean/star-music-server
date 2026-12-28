@@ -4,44 +4,17 @@ package com.zxhhyj.starmusic.native
 
 import com.zxhhyj.music.protocol.StarMusicApiPaths
 import com.zxhhyj.music.protocol.music.TrackDto
-import com.zxhhyj.starmusic.api.BalancedDeliveryUrls
-import com.zxhhyj.starmusic.api.CodeSender
-import com.zxhhyj.starmusic.api.SignedDeliveryUrls
-import com.zxhhyj.starmusic.api.StreamTicketCodec
-import com.zxhhyj.starmusic.api.authModule
-import com.zxhhyj.starmusic.api.libraryExtrasModule
-import com.zxhhyj.starmusic.api.libraryModule
-import com.zxhhyj.starmusic.api.mediaGrantModule
-import com.zxhhyj.starmusic.api.streamModule
-import com.zxhhyj.starmusic.api.transferModule
-import com.zxhhyj.starmusic.api.uploadModule
-import com.zxhhyj.starmusic.auth.AuthConfig
-import com.zxhhyj.starmusic.auth.AuthService
-import com.zxhhyj.starmusic.auth.Clock
-import com.zxhhyj.starmusic.auth.Pbkdf2PasswordHasher
-import com.zxhhyj.starmusic.auth.SecureRandomSource
-import com.zxhhyj.starmusic.billing.Entitlements
 import com.zxhhyj.starmusic.cloud.CloudHttpException
 import com.zxhhyj.starmusic.cloud.CloudHttpResponse
 import com.zxhhyj.starmusic.cloud.CloudStorage
 import com.zxhhyj.starmusic.cloud.CloudTransport
 import com.zxhhyj.starmusic.cloud.StarMusicCloudSdk
 import com.zxhhyj.starmusic.library.AudioProbe
-import com.zxhhyj.starmusic.library.LibraryService
-import com.zxhhyj.starmusic.library.MediaNode
 import com.zxhhyj.starmusic.library.MediaNodeLoad
-import com.zxhhyj.starmusic.library.ObjectCatalog
-import com.zxhhyj.starmusic.library.TransferService
-import com.zxhhyj.starmusic.library.toEntitlementPlan
 import com.zxhhyj.starmusic.maintenance.MaintenanceRepository
 import com.zxhhyj.starmusic.maintenance.MaintenanceService
-import com.zxhhyj.starmusic.maintenance.ObjectLister
-import com.zxhhyj.starmusic.maintenance.ObjectStorage
 import com.zxhhyj.starmusic.maintenance.ReconcileService
-import com.zxhhyj.starmusic.maintenance.StoredObject
-import com.zxhhyj.starmusic.storage.ObjectPayload
-import com.zxhhyj.starmusic.storage.ObjectReader
-import com.zxhhyj.starmusic.storage.ObjectWriter
+import com.zxhhyj.starmusic.native.CloudTestServer.Companion.DAY
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -56,13 +29,9 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
-import io.ktor.server.application.Application
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
-import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readRemaining
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -74,7 +43,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.io.readByteArray
 import org.junit.Assume.assumeTrue
 
 /** 真实 SDK → Ktor 测试引擎 → 生产仓储 → PostgreSQL。邮件和 COS 仅在内存中保存。 */
@@ -83,10 +51,9 @@ class PostgresSdkIntegrationTest {
     private val emailA = "sdk-a-$tag@example.test"
     private val emailB = "sdk-b-$tag@example.test"
     private val password = "Test!9-$tag"
-    private val codes = ConcurrentHashMap<String, String>()
-    private val objects = TestObjects()
-    private val node = MediaNode("it-$tag", ORIGIN, 1_000_000L)
-    private val tickets = StreamTicketCodec(UUID.randomUUID().toString())
+    private val server = CloudTestServer(ORIGIN)
+    private val objects = server.objects
+    private val node = server.node
 
     @Test
     fun `two SDK clients synchronize media and isolate accounts`() = withServer { db, nodes ->
@@ -119,7 +86,7 @@ class PostgresSdkIntegrationTest {
         assertContentEquals(assertNotNull(AudioProbe.probe(audio)?.tags?.coverBytes), cover)
 
         val play = second.play(track.id).url
-        assertEquals(node.id, tickets.decode(play.substringAfter("ticket="), epochMillis())?.nodeId)
+        assertEquals(node.id, server.tickets.decode(play.substringAfter("ticket="), epochMillis())?.nodeId)
         val range = client.get(play) { header(HttpHeaders.Range, "bytes=64-127") }
         assertEquals(HttpStatusCode.PartialContent, range.status)
         assertEquals("bytes 64-127/$size", range.headers[HttpHeaders.ContentRange])
@@ -200,7 +167,7 @@ class PostgresSdkIntegrationTest {
             )
             try {
                 val nodes = PgMediaNodeRegistry(db.postgres, ORIGIN)
-                application { installServer(db, nodes) }
+                application { server.install(this, db, nodes) }
                 block(db, nodes)
             } finally {
                 withContext(NonCancellable) {
@@ -227,41 +194,7 @@ class PostgresSdkIntegrationTest {
 
     private suspend fun StarMusicCloudSdk.register(email: String) {
         assertTrue(requestRegistrationCode(email), lastError.toString())
-        assertTrue(completeRegistration(assertNotNull(codes.remove(email)), password), lastError.toString())
-    }
-
-    private fun Application.installServer(db: ServerDatabase, nodes: PgMediaNodeRegistry) {
-        val auth = AuthService(
-            users = PgUserRepository(db.storm),
-            sessions = PgSessionRepository(db.storm),
-            codes = PgCodeRepository(db.storm),
-            devices = PgDeviceRepository(db.storm),
-            hasher = Pbkdf2PasswordHasher(iterations = 10_000),
-            clock = object : Clock { override fun nowMillis() = epochMillis() },
-            random = SecureRandomSource,
-            config = AuthConfig(accessTokenSecret = UUID.randomUUID().toString()),
-        )
-        val tracks = PgTrackRepository(db.storm, db.postgres)
-        val quotas = PgUserQuotaRepository(db.storm)
-        val plans = PgPlanRepository(db.storm)
-        val library = LibraryService(tracks, quotas, plans)
-        val delivery = SignedDeliveryUrls(ORIGIN, tickets)
-        val transfer = TransferService(
-            tracks, PgUploadRepository(db.storm, db.postgres), quotas, plans, objects, delivery,
-            entitlements = { Entitlements(plans.plans().map { it.toEntitlementPlan() }) },
-            nowMillis = ::epochMillis,
-        )
-        authModule(auth, codeSender = CodeSender { email, _, code -> codes[email] = code })
-        libraryModule(library, auth, ::epochMillis, { DAY }, transfer::coverUrl)
-        libraryExtrasModule(library, auth, ::epochMillis, { UUID.randomUUID().toString() }, transfer::coverUrl)
-        transferModule(transfer, auth, { DAY }, BalancedDeliveryUrls(nodes, tickets, delivery))
-        mediaGrantModule(auth, nodes)
-        uploadModule(
-            transfer, auth::authenticate, objects, quotas, ::epochMillis, { DAY },
-            newId = { "trk_" + UUID.randomUUID() },
-            mediaNode = node, nodes = nodes, readTags = { key -> AudioProbe.probe(objects.bytes.getValue(key)) },
-        )
-        streamModule(tickets, tracks, quotas, objects, { DAY }, ::epochMillis, nodeId = node.id)
+        assertTrue(completeRegistration(assertNotNull(server.codes.remove(email)), password), lastError.toString())
     }
 
     // 只提前回收本例创建的曲目，避免清理本地测试库里其他账号的数据。
@@ -299,43 +232,7 @@ class PostgresSdkIntegrationTest {
         override suspend fun remove(key: String) { values.remove(key) }
     }
 
-    private class TestObjects : ObjectCatalog, ObjectWriter, ObjectReader, ObjectStorage, ObjectLister {
-        val bytes = ConcurrentHashMap<String, ByteArray>()
-
-        override suspend fun put(
-            objectKey: String, sizeBytes: Long, channel: ByteReadChannel, contentType: String?, onBytesRead: (Long) -> Unit,
-        ) {
-            val data = channel.readRemaining().readByteArray()
-            check(data.size.toLong() == sizeBytes)
-            bytes[objectKey] = data
-            onBytesRead(sizeBytes)
-        }
-
-        override suspend fun open(objectKey: String, rangeHeader: String?): ObjectPayload? {
-            val data = bytes[objectKey] ?: return null
-            val range = rangeHeader?.let {
-                val (start, end) = it.removePrefix("bytes=").split("-").map(String::toInt)
-                start..end
-            }
-            val body = range?.let { data.sliceArray(it) } ?: data
-            return ObjectPayload(
-                status = if (range == null) 200 else 206,
-                contentLength = body.size.toLong(),
-                contentType = if (objectKey.endsWith(".cover")) "image/png" else "audio/flac",
-                contentRange = range?.let { "bytes ${it.first}-${it.last}/${data.size}" },
-                acceptRanges = "bytes", etag = null, channel = ByteReadChannel(body),
-            )
-        }
-
-        override suspend fun stat(objectKey: String) = bytes[objectKey]?.size?.toLong()
-        override suspend fun delete(objectKey: String) = bytes.remove(objectKey) != null
-        override suspend fun delete(keys: List<String>) = keys.filterNot { delete(it) }.toSet()
-        override suspend fun list(prefix: String) =
-            bytes.filterKeys { it.startsWith(prefix) }.map { StoredObject(it.key, it.value.size.toLong()) }
-    }
-
     private companion object {
         const val ORIGIN = "http://localhost"
-        const val DAY = "2026-01-01"
     }
 }
