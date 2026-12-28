@@ -9,6 +9,7 @@ import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 // 产物：admin/build/dist/wasmJs/productionExecutable/，由 Caddy 同域托管（deploy/Caddyfile）。
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
+    alias(libs.plugins.kotlinSerialization)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
 }

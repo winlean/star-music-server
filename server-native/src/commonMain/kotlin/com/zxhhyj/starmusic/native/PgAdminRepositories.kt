@@ -197,8 +197,8 @@ class PgAdminRepository(
         return "WHERE " + clauses.joinToString(" AND ") to args
     }
 
-    override suspend fun userCount(filter: AdminUserFilter): Int {
-        val (where, args) = userWhere(null, null, filter)
+    override suspend fun userCount(filter: AdminUserFilter, query: String?): Int {
+        val (where, args) = userWhere(null, query, filter)
         val sql = """
             SELECT COUNT(*) AS total
               FROM t_user u

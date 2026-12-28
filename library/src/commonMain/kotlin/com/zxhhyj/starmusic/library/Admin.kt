@@ -89,7 +89,7 @@ interface AdminRepository {
     suspend fun usage(userId: String, fromDay: String, toDay: String): List<UsageRow>
 
     /** 统计用户总数，列表页显示用。 */
-    suspend fun userCount(filter: AdminUserFilter = AdminUserFilter()): Int
+    suspend fun userCount(filter: AdminUserFilter = AdminUserFilter(), query: String? = null): Int
 
     suspend fun sessions(userId: String): List<AdminSessionRow>
 
@@ -167,9 +167,12 @@ class AdminService(
 
     suspend fun user(id: String): AdminUserRow = admin.user(id) ?: throw AdminError.UserNotFound
 
-    /** 用户总数，列表页显示用。 */
-    suspend fun userCount(filter: AdminUserFilter = AdminUserFilter(), now: Long = 0L): Int =
-        admin.userCount(filter.copy(now = now))
+    /** 与列表使用相同的邮箱和状态筛选条件，计数不受游标和每页条数影响。 */
+    suspend fun userCount(
+        filter: AdminUserFilter = AdminUserFilter(),
+        now: Long = 0L,
+        query: String? = null,
+    ): Int = admin.userCount(filter.copy(now = now), query?.trim()?.takeIf { it.isNotEmpty() })
 
     /**
      * 全站存储占用与总容量。
@@ -756,8 +759,14 @@ class InMemoryAdminRepository(
         limit: Int,
         filter: AdminUserFilter,
     ): List<AdminUserRow> =
-        users.values
+        matchingUsers(query, filter)
             .filter { after == null || it.id > after }
+            .sortedBy { it.id }
+            .take(limit)
+            .toList()
+
+    private fun matchingUsers(query: String?, filter: AdminUserFilter) =
+        users.values.asSequence()
             .filter { query == null || it.email.contains(query, ignoreCase = true) }
             .filter { filter.status == null || it.status == filter.status }
             .filter { row ->
@@ -773,8 +782,6 @@ class InMemoryAdminRepository(
                 filter.expired == null ||
                     ((row.planExpiresAt != null && row.planExpiresAt <= filter.now) == filter.expired)
             }
-            .sortedBy { it.id }
-            .take(limit)
 
     override suspend fun user(id: String): AdminUserRow? = users[id]
 
@@ -813,21 +820,8 @@ class InMemoryAdminRepository(
     override suspend fun usage(userId: String, fromDay: String, toDay: String): List<UsageRow> =
         usage[userId].orEmpty().filter { it.day in fromDay..toDay }.sortedBy { it.day }
 
-    override suspend fun userCount(filter: AdminUserFilter): Int =
-        users.values
-            .filter { filter.status == null || it.status == filter.status }
-            .filter { row -> filter.plan == null || row.effectivePlan(filter.now) == filter.plan }
-            .filter { row ->
-                filter.expiringDays == null ||
-                    (row.planExpiresAt != null &&
-                        row.planExpiresAt > filter.now &&
-                        row.planExpiresAt <= filter.now + filter.expiringDays * AdminService.MILLIS_PER_DAY)
-            }
-            .filter { row ->
-                filter.expired == null ||
-                    ((row.planExpiresAt != null && row.planExpiresAt <= filter.now) == filter.expired)
-            }
-            .size
+    override suspend fun userCount(filter: AdminUserFilter, query: String?): Int =
+        matchingUsers(query, filter).count()
 
     override suspend fun sessions(userId: String): List<AdminSessionRow> =
         sessionRows.filter { sessionOwners[it.id] == userId }

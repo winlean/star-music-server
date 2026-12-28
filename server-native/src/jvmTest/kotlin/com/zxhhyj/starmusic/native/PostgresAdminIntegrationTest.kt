@@ -54,9 +54,13 @@ class PostgresAdminIntegrationTest {
             val usersPage = adminRepo.usersPage(null, query = u1, limit = 10, filter = AdminUserFilter(now = now))
             assertTrue(usersPage.any { it.id == u1 }, "邮箱搜索应命中 $u1")
 
+            assertEquals(1, adminRepo.userCount(query = u1.uppercase()))
+            assertEquals(2, adminRepo.userCount(query = tag))
+
             // 状态切换 + 会话吊销
             assertTrue(adminRepo.setStatus(u1, "disabled"))
             assertEquals("disabled", adminRepo.user(u1)?.status)
+            assertEquals(0, adminRepo.userCount(AdminUserFilter(status = "active"), query = u1))
             db.storm.execSQL(
                 "INSERT INTO t_session (id, user_id, refresh_hash, device_id, user_agent, expires_at, revoked_at, last_seen_at, created_at) " +
                     "VALUES (?, ?, ?, ?, NULL, ?, NULL, ?, ?)",

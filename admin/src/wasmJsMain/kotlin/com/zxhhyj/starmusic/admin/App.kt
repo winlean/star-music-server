@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.zxhhyj.ui.basic.CircularProgressIndicator
 import com.zxhhyj.ui.theme.AppWindowSize
@@ -23,6 +24,7 @@ import com.zxhhyj.ui.theme.LocalAppWindowSize
 import com.zxhhyj.ui.theme.StarTheme
 import com.zxhhyj.ui.theme.starDarkColorScheme
 import com.zxhhyj.ui.theme.starLightColorScheme
+import com.zxhhyj.ui.theme.starTextStyles
 import kotlinx.coroutines.launch
 
 /**
@@ -33,7 +35,7 @@ import kotlinx.coroutines.launch
  * 后台不再强制深色，也不再自己维护一份 Material 3 配色。
  */
 @Composable
-fun App() {
+fun App(fontFamily: FontFamily?) {
     val dark = isSystemInDarkTheme()
     val language = rememberAdminLanguage()
     val changeLanguage: (AdminLanguage) -> Unit = { selected ->
@@ -41,7 +43,10 @@ fun App() {
         setAdminLanguage(selected)
     }
 
-    StarTheme(colorScheme = if (dark) starDarkColorScheme() else starLightColorScheme()) {
+    StarTheme(
+        colorScheme = if (dark) starDarkColorScheme() else starLightColorScheme(),
+        typography = starTextStyles(fontFamily),
+    ) {
         CompositionLocalProvider(LocalAdminStrings provides language.value.strings) {
             BoxWithConstraints(
                 Modifier.fillMaxSize().background(StarTheme.colors.background),
@@ -82,7 +87,7 @@ private fun AdminSession(
     LaunchedEffect(Unit) {
         val stored = AdminSessionStore.load()
         if (stored != null) {
-            val restored = AdminApi(stored.baseUrl, stored.token)
+            val restored = AdminApi(stored.baseUrl, stored.token, stored.expiresAt)
             restored.onUnauthorized = clearSession
             runSuspendCatching { restored.me() }
                 .onSuccess { api = restored }

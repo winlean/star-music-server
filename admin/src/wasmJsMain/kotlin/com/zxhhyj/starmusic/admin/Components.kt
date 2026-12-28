@@ -6,11 +6,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,7 +107,7 @@ internal fun LabeledField(
             onValueChange = onValueChange,
             singleLine = true,
             visualTransformation = if (isSecret) {
-                PasswordVisualTransformation()
+                PasswordVisualTransformation('●')
             } else {
                 VisualTransformation.None
             },
@@ -199,7 +197,8 @@ internal fun ChoiceChips(
     enabled: Boolean = true,
 ) {
     Row(
-        modifier = modifier.horizontalScroll(rememberScrollState()),
+        // 所有调用处的外层 Row 已负责横向滚动，内层宽度没有上限。
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {

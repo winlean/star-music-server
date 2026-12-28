@@ -306,8 +306,9 @@ fun Application.adminModule(
             call.requireAdmin(adminAuth, nowMillis())
             val now = nowMillis()
             val filter = call.userFilter(now)
+            val query = call.request.queryParameters["query"]
             val (rows, next) = service.users(
-                query = call.request.queryParameters["query"],
+                query = query,
                 cursor = call.request.queryParameters["cursor"],
                 limit = call.request.queryParameters["limit"]?.toIntOrNull(),
                 filter = filter,
@@ -317,7 +318,7 @@ fun Application.adminModule(
                 AdminUserListResponse(
                     users = rows.map { it.toDto(now) },
                     nextCursor = next,
-                    total = service.userCount(filter, now),
+                    total = service.userCount(filter, now, query),
                 ),
             )
         }

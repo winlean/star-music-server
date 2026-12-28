@@ -84,7 +84,7 @@ class AdminApiException(val status: Int, override val message: String) : Excepti
  * 会话保存在 `sessionStorage`，刷新页面可通过 [AdminSessionStore] 恢复并调用 [me] 校验；
  * 令牌过期或任一接口返回 401 时，会清空本地会话并回调 [onUnauthorized]。
  */
-class AdminApi(baseUrl: String, initialToken: String? = null) {
+class AdminApi(baseUrl: String, initialToken: String? = null, initialExpiresAt: Long = 0) {
 
     /** 规范化后的服务根地址；写入会话以便刷新后仍指向同一服务器。 */
     val baseUrl: String = baseUrl.trimEnd('/')
@@ -112,7 +112,7 @@ class AdminApi(baseUrl: String, initialToken: String? = null) {
     var totpEnabled: Boolean = false
         private set
 
-    var expiresAt: Long = 0
+    var expiresAt: Long = initialExpiresAt
         private set
 
     /** viewer 只读（不能调用任何写接口）。 */
