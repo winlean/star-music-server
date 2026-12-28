@@ -7,4 +7,25 @@ Star Music 后端服务端，包含 Kotlin/Native 服务端模块、API、认证
 - 管理后台位于 `admin/`，构建入口：`:admin:wasmJsBrowserDistribution`
 - 当前仓库已合并原 `star-music-admin`，暂时不负责与客户端的统一发布编排。
 
+## PostgreSQL 与 SDK 集成测试
+
+推送到 `main`、向 `main` 提交 PR 或手动运行 CI 时，GitHub Actions 会启动独立的 PostgreSQL 16，导入 `docs/db/schema.sql` 并执行 `:server-native:jvmTest`。仓储、管理后台和 SDK 三组集成测试都必须执行且全部通过。运行摘要显示各组结果，`postgres-test-reports` 包含 HTML 和 JUnit XML 报告，保留 14 天。
+
+`PostgresSdkIntegrationTest` 用两个 SDK 实例访问 Ktor 测试引擎和真实数据库，覆盖注册登录、媒体节点授权、上传、曲库同步、搜索、封面与歌词、Range 读取、下载校验、流量计量、切号隔离、恢复会话、删除与容量回收。另一个用例验证无效音频上传失败后释放预占容量。测试使用仓库内的一秒静音 FLAC、内存收件箱和内存对象存储，不需要云服务凭据或模拟器。此处用 `AudioProbe` 解析文件，Native 端的 TagLib 和设备播放需单独验证。
+
+### 本地运行
+
+使用 JDK 25 和一套**可丢弃的独立空库**。测试会执行迁移、修改套餐、模拟后台清理。请勿连接生产库或共享开发库。以下示例假定已创建数据库 `starmusic_test`，用户 `starmusic` 有建表和安装 `pg_trgm` 扩展的权限。
+
+```bash
+export STAR_TEST_DATABASE_URL=postgresql://127.0.0.1:5432/starmusic_test
+export STAR_TEST_DATABASE_USER=starmusic
+export STAR_TEST_DATABASE_PASSWORD='替换为测试库密码'
+PGPASSWORD="$STAR_TEST_DATABASE_PASSWORD" psql -X -v ON_ERROR_STOP=1 \
+  -U "$STAR_TEST_DATABASE_USER" -d "$STAR_TEST_DATABASE_URL" -f docs/db/schema.sql
+./gradlew :server-native:jvmTest
+```
+
+只运行 SDK 联调可追加 `--tests '*PostgresSdkIntegrationTest'`。未设置 `STAR_TEST_DATABASE_URL` 时，本地会跳过数据库测试。报告位于 `server-native/build/reports/tests/jvmTest/index.html`。
+
 许可证见 [LICENSE](LICENSE)。

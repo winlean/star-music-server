@@ -16,10 +16,22 @@ concurrency:
 
 jobs:
   verify-jvm:
-    name: Verify JVM Unit Tests & Compilation
+    name: JVM tests and PostgreSQL integration
     runs-on: ubuntu-latest
     env:
       GRADLE_MAX_WORKERS: '4'
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: starmusic_test
+          POSTGRES_USER: starmusic
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U starmusic -d starmusic_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -33,12 +45,52 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests and compile JVM targets
+      - name: Initialize isolated PostgreSQL database
         run: |
-          ./gradlew --no-daemon --console=plain --max-workers="$GRADLE_MAX_WORKERS" \
+          docker exec -i "${{ job.services.postgres.id }}" \
+            psql -X -v ON_ERROR_STOP=1 -U starmusic -d starmusic_test < docs/db/schema.sql
+
+      - name: Run JVM unit and integration tests
+        env:
+          STAR_TEST_DATABASE_URL: postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/starmusic_test
+          STAR_TEST_DATABASE_USER: starmusic
+          STAR_TEST_DATABASE_PASSWORD: ci-only
+        run: |
+          ./gradlew --no-daemon --console=plain --continue --max-workers="$GRADLE_MAX_WORKERS" \
             :api:jvmTest :auth:jvmTest :billing:jvmTest :library:jvmTest \
             :storage:jvmTest :maintenance:jvmTest :notify:jvmTest \
-            :server-native:compileTestKotlinJvm
+            :server-native:jvmTest
+
+      - name: Verify PostgreSQL tests ran
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          reports = Path("server-native/build/test-results/jvmTest")
+          print("### PostgreSQL 16")
+          invalid = []
+          for name in ("PostgresIntegrationTest", "PostgresAdminIntegrationTest", "PostgresSdkIntegrationTest"):
+              path = reports / f"TEST-com.zxhhyj.starmusic.native.{name}.xml"
+              cases = ElementTree.parse(path).findall("testcase") if path.is_file() else []
+              passed = sum(not any(case.find(k) is not None for k in ("skipped", "failure", "error")) for case in cases)
+              print(f"- {name} — {passed}/{len(cases)} passed")
+              if not cases or passed != len(cases):
+                  invalid.append(name)
+          if invalid:
+              raise SystemExit("Missing, skipped or failed integration tests in " + ", ".join(invalid))
+          PY
+
+      - name: Upload PostgreSQL test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-test-reports
+          path: |
+            server-native/build/reports/tests/jvmTest/
+            server-native/build/test-results/jvmTest/TEST-*.xml
+          retention-days: 14
 
   build-native:
     name: Build Server Native (Linux x64)

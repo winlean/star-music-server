@@ -10,6 +10,7 @@ plugins {
 // 否则「测试通过」只是上一次运行留下的缓存。
 tasks.withType<Test>().configureEach {
     outputs.upToDateWhen { false }
+    outputs.doNotCacheIf("PostgreSQL is external test state") { true }
 }
 
 group = "com.zxhhyj.starmusic"
@@ -45,6 +46,8 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(kotlin("test-junit"))
+            implementation(libs.star.music.sdk)
+            implementation(libs.ktor.server.test.host)
             implementation(libs.kotlinx.coroutines.test)
         }
         commonMain.dependencies {
