@@ -30,16 +30,18 @@ import com.zxhhyj.starmusic.maintenance.ObjectStorage
 import com.zxhhyj.starmusic.maintenance.StoredObject
 import com.zxhhyj.starmusic.storage.ObjectPayload
 import com.zxhhyj.starmusic.storage.ObjectReader
+import com.zxhhyj.starmusic.storage.ObjectWriteSizeMismatch
 import com.zxhhyj.starmusic.storage.ObjectWriter
 import io.ktor.server.application.Application
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readAvailable
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.io.readByteArray
 
 /** SDK 和 Android 模拟器共用相同的服务端模块，仅替换邮件、对象存储和原生标签读取。 */
-internal class CloudTestServer(private val origin: String) {
+internal class CloudTestServer(private val origin: String, private val now: () -> Long = ::epochMillis) {
+    private val accessTokenSecret = UUID.randomUUID().toString()
     val codes = ConcurrentHashMap<String, String>()
     val objects = TestObjects()
     val node = MediaNode("it-" + UUID.randomUUID(), origin, 1_000_000L)
@@ -51,9 +53,9 @@ internal class CloudTestServer(private val origin: String) {
         codes = PgCodeRepository(db.storm),
         devices = PgDeviceRepository(db.storm),
         hasher = Pbkdf2PasswordHasher(iterations = 10_000),
-        clock = object : Clock { override fun nowMillis() = epochMillis() },
+        clock = object : Clock { override fun nowMillis() = now() },
         random = SecureRandomSource,
-        config = AuthConfig(accessTokenSecret = UUID.randomUUID().toString()),
+        config = AuthConfig(accessTokenSecret = accessTokenSecret),
     )
 
     fun install(app: Application, db: ServerDatabase, nodes: PgMediaNodeRegistry, auth: AuthService = auth(db)) = with(app) {
@@ -65,20 +67,20 @@ internal class CloudTestServer(private val origin: String) {
         val transfer = TransferService(
             tracks, PgUploadRepository(db.storm, db.postgres), quotas, plans, objects, delivery,
             entitlements = { Entitlements(plans.plans().map { it.toEntitlementPlan() }) },
-            nowMillis = ::epochMillis,
+            nowMillis = now,
         )
         authModule(auth, codeSender = CodeSender { email, _, code -> codes[email] = code })
-        libraryModule(library, auth, ::epochMillis, { DAY }, transfer::coverUrl)
-        libraryExtrasModule(library, auth, ::epochMillis, { UUID.randomUUID().toString() }, transfer::coverUrl)
+        libraryModule(library, auth, now, { DAY }, transfer::coverUrl)
+        libraryExtrasModule(library, auth, now, { UUID.randomUUID().toString() }, transfer::coverUrl)
         transferModule(transfer, auth, { DAY }, BalancedDeliveryUrls(nodes, tickets, delivery))
         mediaGrantModule(auth, nodes)
         uploadModule(
-            transfer, auth::authenticate, objects, quotas, ::epochMillis, { DAY },
+            transfer, auth::authenticate, objects, quotas, now, { DAY },
             newId = { "trk_" + UUID.randomUUID() },
             mediaNode = node, nodes = nodes, corsOrigin = origin,
             readTags = { key -> AudioProbe.probe(objects.bytes.getValue(key)) },
         )
-        streamModule(tickets, tracks, quotas, objects, { DAY }, ::epochMillis, nodeId = node.id, corsOrigin = origin)
+        streamModule(tickets, tracks, quotas, objects, { DAY }, now, nodeId = node.id, corsOrigin = origin)
     }
 
     class TestObjects : ObjectCatalog, ObjectWriter, ObjectReader, ObjectStorage, ObjectLister {
@@ -87,10 +89,19 @@ internal class CloudTestServer(private val origin: String) {
         override suspend fun put(
             objectKey: String, sizeBytes: Long, channel: ByteReadChannel, contentType: String?, onBytesRead: (Long) -> Unit,
         ) {
-            val data = channel.readRemaining().readByteArray()
-            check(data.size.toLong() == sizeBytes)
-            bytes[objectKey] = data
-            onBytesRead(sizeBytes)
+            // Match CosObjectWriter: count chunks even if the client disconnects before EOF.
+            val data = ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = channel.readAvailable(buffer, 0, buffer.size)
+                if (count < 0) break
+                if (count == 0) continue
+                onBytesRead(count.toLong())
+                if (data.size().toLong() + count > sizeBytes) throw ObjectWriteSizeMismatch()
+                data.write(buffer, 0, count)
+            }
+            if (data.size().toLong() != sizeBytes) throw ObjectWriteSizeMismatch()
+            bytes[objectKey] = data.toByteArray()
         }
 
         override suspend fun open(objectKey: String, rangeHeader: String?): ObjectPayload? {
@@ -110,7 +121,12 @@ internal class CloudTestServer(private val origin: String) {
         }
 
         override suspend fun stat(objectKey: String) = bytes[objectKey]?.size?.toLong()
-        override suspend fun delete(objectKey: String) = bytes.remove(objectKey) != null
+        override suspend fun delete(objectKey: String): Boolean {
+            // COS also treats 404 as success when an interrupted upload never wrote an object.
+            bytes.remove(objectKey)
+            return true
+        }
+
         override suspend fun delete(keys: List<String>) = keys.filterNot { delete(it) }.toSet()
         override suspend fun list(prefix: String) =
             bytes.filterKeys { it.startsWith(prefix) }.map { StoredObject(it.key, it.value.size.toLong()) }

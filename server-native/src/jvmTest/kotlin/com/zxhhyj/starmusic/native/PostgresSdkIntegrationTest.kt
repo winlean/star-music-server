@@ -41,6 +41,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.junit.Assume.assumeTrue
@@ -51,7 +52,8 @@ class PostgresSdkIntegrationTest {
     private val emailA = "sdk-a-$tag@example.test"
     private val emailB = "sdk-b-$tag@example.test"
     private val password = "Test!9-$tag"
-    private val server = CloudTestServer(ORIGIN)
+    private var clockOffset = 0L
+    private val server = CloudTestServer(ORIGIN) { epochMillis() + clockOffset }
     private val objects = server.objects
     private val node = server.node
 
@@ -65,7 +67,7 @@ class PostgresSdkIntegrationTest {
         assertEquals(0L, initial.usedBytes)
 
         // 一秒 8 kHz 单声道静音，含 Vorbis 注释和一张 1×1 PNG 封面。
-        val audio = checkNotNull(javaClass.getResourceAsStream("/silence.flac")).use { it.readBytes() }
+        val audio = audio()
         val size = audio.size.toLong()
         val track = upload(first, nodes, audio)
         assertEquals(size, track.sizeBytes)
@@ -146,6 +148,126 @@ class PostgresSdkIntegrationTest {
         assertEquals(invalid.size.toLong(), account.usage(DAY, DAY).days.single().bytesIn)
     }
 
+    private fun audio() = checkNotNull(javaClass.getResourceAsStream("/silence.flac")).use { it.readBytes() }
+
+    @Test
+    fun `expired access token refreshes once and a new stream ticket resumes at the same offset`() =
+        withServer { _, nodes ->
+            val calls = mutableListOf<Pair<String, Int>>()
+            val storage = SessionStorage()
+            val account = sdk(client, storage) { path, status -> calls += path to status }
+            account.register(emailA)
+            val owner = assertNotNull(account.user).id
+            val bytes = audio()
+            val track = upload(account, nodes, bytes)
+            val first = account.play(track.id)
+            assertContentEquals(bytes.copyOfRange(0, 64), client.get(first.url) {
+                header(HttpHeaders.Range, "bytes=0-63")
+            }.bodyAsBytes())
+            // Advance only this fixture's token and ticket clock, never the host clock.
+            clockOffset = assertNotNull(first.expiresAtEpochMs) - epochMillis() + 1_000L
+            assertEquals(HttpStatusCode.Forbidden, client.get(first.url).status)
+            calls.clear()
+            assertEquals(track.id, account.tracks().tracks.single().id)
+            assertEquals(listOf(
+                StarMusicApiPaths.TRACKS to 401,
+                StarMusicApiPaths.AUTH_REFRESH to 200,
+                StarMusicApiPaths.TRACKS to 200,
+            ), calls)
+            nodes.heartbeat(node, MediaNodeLoad())
+            val resumed = account.play(track.id)
+            assertNotEquals(first.url, resumed.url)
+            val range = client.get(resumed.url) { header(HttpHeaders.Range, "bytes=64-") }
+            assertEquals(HttpStatusCode.PartialContent, range.status)
+            assertContentEquals(bytes.copyOfRange(64, bytes.size), range.bodyAsBytes())
+            assertEquals(bytes.size.toLong(), account.usage(DAY, DAY).days.single().bytesOut)
+            val restored = sdk(client, storage)
+            assertTrue(restored.restoreSession())
+            assertEquals(owner, restored.user?.id)
+        }
+
+    @Test
+    fun `an upload finishing after an account switch cannot enter the new session`() = withServer { _, nodes ->
+        val account = sdk(client)
+        account.register(emailA)
+        val owner = assertNotNull(account.user).id
+        val generation = account.generation
+        val bytes = audio()
+        nodes.heartbeat(node, MediaNodeLoad())
+        assertFailsWith<CancellationException> {
+            account.upload(bytes.size.toLong()) { url, authorization ->
+                // The media node has committed A's file but the client has not processed the response yet.
+                val result = client.post(url) {
+                    header(HttpHeaders.Authorization, authorization)
+                    contentType(ContentType.parse("audio/flac"))
+                    setBody(bytes)
+                }.cloudResponse()
+                assertEquals(201, result.status)
+                account.logout()
+                account.register(emailB)
+                result
+            }
+        }
+        assertNotEquals(owner, assertNotNull(account.user).id)
+        val stale = account.uploadRequest(ORIGIN, generation, bytes.size.toLong()) { _, _ ->
+            error("A stale upload must not send any bytes")
+        }
+        assertEquals(401, stale.status)
+        assertTrue(account.tracks().tracks.isEmpty())
+        assertEquals(0L, account.quota().usedBytes)
+        assertEquals(0L, account.quota().pendingBytes)
+        account.logout()
+        assertTrue(account.login(emailA, password))
+        assertEquals(1, account.tracks().tracks.size)
+        assertEquals(bytes.size.toLong(), account.quota().usedBytes)
+    }
+
+    @Test
+    fun `replaying one upload grant cannot duplicate the track or charge twice`() = withServer { _, nodes ->
+        val account = sdk(client)
+        account.register(emailA)
+        val bytes = audio()
+        nodes.heartbeat(node, MediaNodeLoad())
+        val track = account.upload(bytes.size.toLong()) { url, authorization ->
+            suspend fun submit() = client.post(url) {
+                header(HttpHeaders.Authorization, authorization)
+                contentType(ContentType.parse("audio/flac"))
+                setBody(bytes)
+            }
+            val accepted = submit().cloudResponse()
+            assertEquals(201, accepted.status)
+            assertEquals(HttpStatusCode.Unauthorized, submit().status)
+            accepted
+        }
+        assertEquals(track.id, account.tracks().tracks.single().id)
+        assertEquals(0L, account.quota().pendingBytes)
+        assertEquals(bytes.size.toLong(), account.quota().usedBytes)
+        assertEquals(bytes.size.toLong(), account.usage(DAY, DAY).days.single().bytesIn)
+    }
+
+    @Test
+    fun `restart Ktor and reopen PostgreSQL before restoring the session and reading media`() {
+        val storage = SessionStorage()
+        val bytes = audio()
+        lateinit var trackId: String
+        lateinit var owner: String
+        withServer(afterRestart = { _, nodes ->
+            nodes.heartbeat(node, MediaNodeLoad())
+            val restored = sdk(client, storage)
+            assertTrue(restored.restoreSession(), restored.lastError.toString())
+            assertEquals(owner, restored.user?.id)
+            assertEquals(trackId, restored.tracks().tracks.single().id)
+            assertEquals(bytes.size.toLong(), restored.quota().usedBytes)
+            assertEquals(0L, restored.quota().pendingBytes)
+            assertContentEquals(bytes, client.get(restored.download(trackId).url).bodyAsBytes())
+        }) { _, nodes ->
+            val account = sdk(client, storage)
+            account.register(emailA)
+            owner = assertNotNull(account.user).id
+            trackId = upload(account, nodes, bytes).id
+        }
+    }
+
     private suspend fun ApplicationTestBuilder.upload(
         account: StarMusicCloudSdk, nodes: PgMediaNodeRegistry, audio: ByteArray,
     ): TrackDto {
@@ -164,26 +286,36 @@ class PostgresSdkIntegrationTest {
         }
     }
 
-    private fun withServer(block: suspend ApplicationTestBuilder.(ServerDatabase, PgMediaNodeRegistry) -> Unit) {
+    private fun withServer(
+        afterRestart: (suspend ApplicationTestBuilder.(ServerDatabase, PgMediaNodeRegistry) -> Unit)? = null,
+        block: suspend ApplicationTestBuilder.(ServerDatabase, PgMediaNodeRegistry) -> Unit,
+    ) {
         val url = System.getenv("STAR_TEST_DATABASE_URL")
         assumeTrue("STAR_TEST_DATABASE_URL required", !url.isNullOrBlank())
-        testApplication {
-            val db = openDatabase(
-                requireNotNull(url),
-                System.getenv("STAR_TEST_DATABASE_USER") ?: "starmusic",
-                System.getenv("STAR_TEST_DATABASE_PASSWORD").orEmpty(),
-                "migrate",
-            )
-            try {
-                val nodes = PgMediaNodeRegistry(db.postgres, ORIGIN)
-                application { server.install(this, db, nodes) }
-                block(db, nodes)
-            } finally {
-                withContext(NonCancellable) {
-                    try {
-                        cleanup(db)
-                    } finally {
-                        db.storm.close()
+        // Each phase gets a fresh Ktor engine, connection pool and repositories. Keep only the
+        // persisted PostgreSQL data, external object store and server identity across the restart.
+        val phases = listOfNotNull(block, afterRestart)
+        phases.forEachIndexed { index, phase ->
+            testApplication {
+                val db = openDatabase(
+                    requireNotNull(url),
+                    System.getenv("STAR_TEST_DATABASE_USER") ?: "starmusic",
+                    System.getenv("STAR_TEST_DATABASE_PASSWORD").orEmpty(),
+                    "migrate",
+                )
+                var completed = false
+                try {
+                    val nodes = PgMediaNodeRegistry(db.postgres, ORIGIN)
+                    application { server.install(this, db, nodes) }
+                    phase(db, nodes)
+                    completed = true
+                } finally {
+                    withContext(NonCancellable) {
+                        try {
+                            if (!completed || index == phases.lastIndex) cleanup(db)
+                        } finally {
+                            db.storm.close()
+                        }
                     }
                 }
             }
@@ -219,7 +351,10 @@ class PostgresSdkIntegrationTest {
         assertNotNull(ReconcileService(repository, objects).reconcileUser(owner))
     }
 
-    private suspend fun sdk(client: HttpClient, storage: SessionStorage = SessionStorage()): StarMusicCloudSdk {
+    private suspend fun sdk(
+        client: HttpClient, storage: SessionStorage = SessionStorage(),
+        onResponse: (String, Int) -> Unit = { _, _ -> },
+    ): StarMusicCloudSdk {
         val transport = object : CloudTransport {
             override suspend fun request(
                 method: String, url: String, headers: Map<String, String>, body: String?,
@@ -227,7 +362,7 @@ class PostgresSdkIntegrationTest {
                 this.method = HttpMethod.parse(method)
                 headers.forEach { (key, value) -> header(key, value) }
                 if (body != null) setBody(body)
-            }.cloudResponse()
+            }.cloudResponse().also { onResponse(url.removePrefix(ORIGIN), it.status) }
         }
         return StarMusicCloudSdk(transport, storage, serverUrl = { ORIGIN }).also { it.preload() }
     }

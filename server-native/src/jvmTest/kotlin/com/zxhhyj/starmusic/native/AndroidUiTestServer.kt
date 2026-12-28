@@ -25,9 +25,15 @@ fun main() = runBlocking {
         val fixture = CloudTestServer(origin)
         val auth = fixture.auth(db)
         val nodes = PgMediaNodeRegistry(db.postgres, origin)
-        for (email in listOf("a@example.test", "b@example.test")) {
+        for (name in listOf("a", "b", "fault", "crash", "limited")) {
+            val email = "$name@example.test"
             val code = auth.requestCode(email, CodePurpose.REGISTER)
-            auth.register(email, code, "MusicUiTest!2026", "setup")
+            val account = auth.register(email, code, "MusicUiTest!2026", "setup")
+            if (name == "limited") {
+                check(db.storm.execSQL(
+                    "UPDATE t_user SET quota_bytes = ? WHERE id = ?", listOf(1024L * 1024, account.userId),
+                ) > 0)
+            }
         }
         nodes.heartbeat(fixture.node, MediaNodeLoad())
         val server = embeddedServer(CIO, host = "127.0.0.1", port = 18081) {
