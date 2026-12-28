@@ -25,6 +25,11 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
+
+// SDK 的 subscription 字段可为空但不能缺失。仅此响应保留显式 null，其他接口继续使用全局配置。
+private val subscriptionJson = Json { encodeDefaults = true }
 
 /**
  * 曲库 / 配额 / 订阅路由。
@@ -90,7 +95,8 @@ fun Application.libraryModule(
 
             get("/subscription") {
                 val userId = call.requireUser(auth)
-                call.respond(SubscriptionResponse(service.subscription(userId)?.toDto()))
+                val response = SubscriptionResponse(service.subscription(userId)?.toDto())
+                call.respond(subscriptionJson.encodeToJsonElement(response))
             }
         }
     }

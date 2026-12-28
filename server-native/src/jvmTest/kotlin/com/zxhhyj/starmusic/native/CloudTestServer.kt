@@ -75,9 +75,10 @@ internal class CloudTestServer(private val origin: String) {
         uploadModule(
             transfer, auth::authenticate, objects, quotas, ::epochMillis, { DAY },
             newId = { "trk_" + UUID.randomUUID() },
-            mediaNode = node, nodes = nodes, readTags = { key -> AudioProbe.probe(objects.bytes.getValue(key)) },
+            mediaNode = node, nodes = nodes, corsOrigin = origin,
+            readTags = { key -> AudioProbe.probe(objects.bytes.getValue(key)) },
         )
-        streamModule(tickets, tracks, quotas, objects, { DAY }, ::epochMillis, nodeId = node.id)
+        streamModule(tickets, tracks, quotas, objects, { DAY }, ::epochMillis, nodeId = node.id, corsOrigin = origin)
     }
 
     class TestObjects : ObjectCatalog, ObjectWriter, ObjectReader, ObjectStorage, ObjectLister {

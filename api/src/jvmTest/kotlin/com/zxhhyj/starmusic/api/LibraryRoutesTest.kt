@@ -1,5 +1,6 @@
 package com.zxhhyj.starmusic.api
 
+import com.zxhhyj.music.protocol.music.SubscriptionResponse
 import com.zxhhyj.starmusic.auth.AuthConfig
 import com.zxhhyj.starmusic.auth.AuthService
 import com.zxhhyj.starmusic.auth.Clock
@@ -18,18 +19,20 @@ import com.zxhhyj.starmusic.library.LibraryService
 import com.zxhhyj.starmusic.library.Quota
 import com.zxhhyj.starmusic.library.Track
 import com.zxhhyj.starmusic.library.UsageRow
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.request.delete
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
-import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 
 class LibraryRoutesTest {
 
@@ -160,8 +163,7 @@ class LibraryRoutesTest {
         val body = client.get("/api/v1/subscription") {
             header(HttpHeaders.Authorization, "Bearer ${token("u1")}")
         }.bodyAsText()
-        // explicitNulls = false：没有订阅时字段被整个省略
-        assertTrue("\"plan\"" !in body, body)
+        assertNull(Json.decodeFromString<SubscriptionResponse>(body).subscription)
     }
 }
 

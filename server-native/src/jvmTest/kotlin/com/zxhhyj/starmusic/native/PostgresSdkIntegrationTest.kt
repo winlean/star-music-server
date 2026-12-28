@@ -60,6 +60,7 @@ class PostgresSdkIntegrationTest {
         val first = sdk(client)
         first.register(emailA)
         val owner = assertNotNull(first.user).id
+        assertNull(first.subscription().subscription)
         val initial = first.quota()
         assertEquals(0L, initial.usedBytes)
 
@@ -87,7 +88,11 @@ class PostgresSdkIntegrationTest {
 
         val play = second.play(track.id).url
         assertEquals(node.id, server.tickets.decode(play.substringAfter("ticket="), epochMillis())?.nodeId)
-        val range = client.get(play) { header(HttpHeaders.Range, "bytes=64-127") }
+        val range = client.get(play) {
+            header(HttpHeaders.Origin, ORIGIN)
+            header(HttpHeaders.Range, "bytes=64-127")
+        }
+        assertEquals(ORIGIN, range.headers[HttpHeaders.AccessControlAllowOrigin])
         assertEquals(HttpStatusCode.PartialContent, range.status)
         assertEquals("bytes 64-127/$size", range.headers[HttpHeaders.ContentRange])
         assertContentEquals(audio.copyOfRange(64, 128), range.bodyAsBytes())
@@ -147,11 +152,15 @@ class PostgresSdkIntegrationTest {
         nodes.heartbeat(node, MediaNodeLoad())
         return account.upload(audio.size.toLong()) { url, authorization ->
             assertEquals(ORIGIN + StarMusicApiPaths.MEDIA_UPLOAD, url)
-            client.post(url) {
+            // 非法来源必须在消费上传票据前被拒绝，同一票据仍能从受信任页面使用。
+            suspend fun send(origin: String) = client.post(url) {
+                header(HttpHeaders.Origin, origin)
                 header(HttpHeaders.Authorization, authorization)
                 contentType(ContentType.parse("audio/flac"))
                 setBody(audio)
-            }.cloudResponse()
+            }
+            assertEquals(HttpStatusCode.Forbidden, send("https://other.example.test").status)
+            send(ORIGIN).cloudResponse()
         }
     }
 

@@ -10,7 +10,7 @@ import io.ktor.server.engine.embeddedServer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 
-/** 仅供 adb reverse 使用。每个 CI job 都需要独立空库。 */
+/** 供本机 Playwright 和 adb reverse 使用。每个 CI job 都需要独立空库。 */
 fun main() = runBlocking {
     val url = requireNotNull(System.getenv("STAR_TEST_DATABASE_URL"))
     require(Regex("""postgresql://127\.0\.0\.1:[0-9]+/starmusic_ui_test""").matches(url)) {

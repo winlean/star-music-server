@@ -28,7 +28,7 @@ PGPASSWORD="$STAR_TEST_DATABASE_PASSWORD" psql -X -v ON_ERROR_STOP=1 \
 
 只运行 SDK 联调可追加 `--tests '*PostgresSdkIntegrationTest'`。未设置 `STAR_TEST_DATABASE_URL` 时，本地会跳过数据库测试。报告位于 `server-native/build/reports/tests/jvmTest/index.html`。
 
-### Android 模拟器联调服务
+### Web 与 Android 模拟器联调服务
 
 客户端 CI 使用 `:server-native:runAndroidUiTestServer`。它通过 Ktor CIO 监听 `127.0.0.1:18081`，与 SDK 测试共用路由、仓储和内存对象存储。该入口仅存在于 JVM 测试类路径。请为每次启动创建独立的 `starmusic_ui_test` 空库，按上面的方法导入表结构，并将 `STAR_TEST_DATABASE_URL` 改为 `postgresql://127.0.0.1:端口/starmusic_ui_test`。
 
@@ -36,6 +36,6 @@ PGPASSWORD="$STAR_TEST_DATABASE_PASSWORD" psql -X -v ON_ERROR_STOP=1 \
 ./gradlew :server-native:runAndroidUiTestServer
 ```
 
-服务就绪后 `GET /api/health` 返回成功。用 `adb reverse tcp:18081 tcp:18081` 将模拟器接入该端口。测试结束后停止进程并销毁该临时库。内存中的音频在进程退出后即丢弃。
+服务就绪后 `GET /api/health` 返回成功。Playwright 以 `http://127.0.0.1:18081` 为页面来源加载本地 Web 构建，上传和取流只允许该浏览器来源。Android 使用 `adb reverse tcp:18081 tcp:18081` 连接同一服务。测试结束后停止进程并销毁该临时库。内存中的音频在进程退出后即丢弃。
 
 许可证见 [LICENSE](LICENSE)。
