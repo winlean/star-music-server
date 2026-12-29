@@ -39,15 +39,15 @@ import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** SDK 和 Android 模拟器共用相同的服务端模块，仅替换邮件、对象存储和原生标签读取。 */
-internal class CloudTestServer(private val origin: String, private val now: () -> Long = ::epochMillis) {
+/** SDK 集成测试使用实际服务端模块，仅替换邮件、对象存储和原生标签读取。 */
+internal class CloudTestServer(private val origin: String, private val now: () -> Long) {
     private val accessTokenSecret = UUID.randomUUID().toString()
     val codes = ConcurrentHashMap<String, String>()
     val objects = TestObjects()
     val node = MediaNode("it-" + UUID.randomUUID(), origin, 1_000_000L)
     val tickets = StreamTicketCodec(UUID.randomUUID().toString())
 
-    fun auth(db: ServerDatabase) = AuthService(
+    private fun auth(db: ServerDatabase) = AuthService(
         users = PgUserRepository(db.storm),
         sessions = PgSessionRepository(db.storm),
         codes = PgCodeRepository(db.storm),
@@ -58,7 +58,8 @@ internal class CloudTestServer(private val origin: String, private val now: () -
         config = AuthConfig(accessTokenSecret = accessTokenSecret),
     )
 
-    fun install(app: Application, db: ServerDatabase, nodes: PgMediaNodeRegistry, auth: AuthService = auth(db)) = with(app) {
+    fun install(app: Application, db: ServerDatabase, nodes: PgMediaNodeRegistry) = with(app) {
+        val auth = auth(db)
         val tracks = PgTrackRepository(db.storm, db.postgres)
         val quotas = PgUserQuotaRepository(db.storm)
         val plans = PgPlanRepository(db.storm)

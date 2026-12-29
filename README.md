@@ -30,44 +30,9 @@ PGPASSWORD="$STAR_TEST_DATABASE_PASSWORD" psql -X -v ON_ERROR_STOP=1 \
 
 SDK 测试还会检查上传票据重复使用、上传完成时切换账号、访问令牌过期后的刷新与重试，以及播放票据失效后重新取票并按字节范围续传。重启用例重新创建 Ktor 测试应用并重连 PostgreSQL，保留密钥和内存对象存储。时钟偏移只作用于单个用例。
 
-### Web 与 Android 模拟器联调服务
+## 构建与发布
 
-客户端手动联调工作流使用 `:server-native:runAndroidUiTestServer`。它通过 Ktor CIO 监听 `127.0.0.1:18081`，与 SDK 测试共用路由、仓储和内存对象存储。该入口仅存在于 JVM 测试类路径。请为每次启动创建独立的 `starmusic_ui_test` 空库，按上面的方法导入表结构，并将 `STAR_TEST_DATABASE_URL` 改为 `postgresql://127.0.0.1:端口/starmusic_ui_test`。
-
-```bash
-./gradlew :server-native:runAndroidUiTestServer
-```
-
-联调服务创建五个临时账号。其中 `a` 和 `b` 用于双向同步和隔离，`fault` 和 `crash` 分别用于断网恢复和强制关闭浏览器，`limited` 的云空间上限为 1 MiB，供竞争配额测试使用。
-
-服务就绪后 `GET /api/health` 返回成功。Playwright 以 `http://127.0.0.1:18081` 为页面来源加载本地 Web 构建，上传和取流只允许该浏览器来源。Android 使用 `adb reverse tcp:18081 tcp:18081` 连接同一服务。测试结束后停止进程并销毁该临时库。内存中的音频在进程退出后即丢弃。
-
-### 后台浏览器回归
-
-在 GitHub Actions 中选择 [UI · Admin](.github/workflows/admin-ui.yml) 并点击 `Run workflow`。工作流会自行准备数据库、测试服务和浏览器，保留 `admin-browser-tests` 报告和截图 7 天。
-
-#### 本地复现
-
-为每轮测试创建新的 `starmusic_ui_test` 库，按上面的步骤导入表结构和设置连接变量。运行以下命令。后台和客户端的联调服务共用 18081 端口，一次启动一个。
-
-```bash
-./gradlew :admin:wasmJsBrowserDistribution :server-native:runAdminUiTestServer
-```
-
-在另一个终端使用 Node.js 24 运行浏览器测试。
-
-```bash
-cd admin/e2e
-npm ci --ignore-scripts
-./node_modules/.bin/playwright install --only-shell chromium
-npm test
-```
-
-只有后台测试任务会创建临时管理员并挂载管理接口。Playwright 检查中文字体加载和登录标题的实际字形、中英文切换、登录、刷新恢复、按邮箱搜索及匹配人数、退出后刷新。测试结束后请停止测试服务并丢弃临时库。
-
-### 跨端测试与发布
-
-[CI](.github/workflows/ci.yml) 执行 JVM、PostgreSQL 和 SDK 测试，并构建 Linux 服务端和管理后台。推送、PR 和发布都不会启动浏览器或模拟器。需要跨端联调时，手动运行客户端的 [UI · Android and Web](https://github.com/winlean/star-music-client/actions/workflows/cloud-sync.yml)，将 `server_ref` 设为要验证的服务端分支、标签或提交号。
+[CI](.github/workflows/ci.yml) 执行 JVM、PostgreSQL 和 SDK 测试，并构建 Linux 服务端和管理后台。测试不启动浏览器或设备模拟器。
 
 [Release Server](.github/workflows/release.yml) 会重新执行 CI，同时把客户端引用解析为固定提交号。手动发布使用指定的 `client_ref`，标签发布使用客户端 `main`。CI 通过且提交号有效时才按该提交构建 Web 播放器并打包。
 

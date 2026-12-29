@@ -17,7 +17,7 @@ group = "com.zxhhyj.starmusic"
 version = "0.1.0"
 
 kotlin {
-    // JVM 目标只为 PostgreSQL 集成测试与本地联调服务端（`jvmTest` 直连真实库）；
+    // JVM 目标用于 PostgreSQL 和 SDK 集成测试。
     // 发布制品仍然只有 linuxX64 / mingwX64 两个可执行文件。
     jvm()
 
@@ -77,17 +77,5 @@ kotlin {
             implementation(libs.ktor.client.curl)
             implementation(libs.taglib)
         }
-    }
-}
-
-// 仅使用 JVM 测试类路径，不打入 Native 发布制品。
-val jvmTestCompilation = kotlin.targets.getByName("jvm").compilations.getByName("test")
-for (target in listOf("Android", "Admin")) {
-    tasks.register<JavaExec>("run${target}UiTestServer") {
-        group = "verification"
-        classpath(jvmTestCompilation.output.allOutputs, jvmTestCompilation.runtimeDependencyFiles)
-        mainClass.set("com.zxhhyj.starmusic.native.UiTestServerKt")
-        args(target)
-        maxHeapSize = "256m"
     }
 }
