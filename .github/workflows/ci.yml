@@ -18,18 +18,17 @@ permissions:
   contents: read
 
 jobs:
-  deployment-tests:
-    name: Deployment and backup checks
+  release-tests:
+    name: Release packaging checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify scripts and release gates without credentials
+      - name: Check release metadata and packaging boundaries
         run: |
-          for script in .cnb/scripts/*.sh deploy/*.sh deploy/backup/*.sh; do bash -n "$script"; done
-          shellcheck -S warning .cnb/scripts/*.sh deploy/*.sh deploy/backup/*.sh
-          python3 -B -m unittest discover -s deploy/tests -v
+          shellcheck -S warning .github/scripts/*.sh
+          python3 -B -m unittest discover -s .github/tests -v
 
   verify-jvm:
     name: JVM tests and PostgreSQL integration

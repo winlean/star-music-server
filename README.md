@@ -36,24 +36,21 @@ SDK 测试还会检查上传票据重复使用、上传完成时切换账号、�
 
 ## 构建与发布
 
-[备用入口部署与验收](docs/standby.md) 记录了静态文件同步、证书签发、主备切换和回滚步骤。
-
 [CI](.github/workflows/ci.yml) 执行 JVM、PostgreSQL 和 SDK 测试，并构建 Linux 服务端和管理后台。测试不启动浏览器或设备模拟器。
 
 [Release Server](.github/workflows/release.yml) 会重新执行 CI，同时把客户端引用解析为固定提交号。手动发布使用指定的 `client_ref`，标签发布使用客户端 `main`。CI 通过且提交号有效时才按该提交构建 Web 播放器并打包。
 
-### GitHub Actions 生产部署
+### 获取安装包
 
-推送到 `main` 会运行测试和构建。推送正式的 `vX.Y.Z` 或 `server-vX.Y.Z` 标签时，在完整 CI、打包、校验和发布成功后自动部署。带 `-alpha`、`-beta` 或 `-rc` 编号的标签只发布制品。手动运行 **Release Server** 时选择 `main` 和版本号，可指定 Web 客户端引用。
+推送 `vX.Y.Z` 或 `server-vX.Y.Z` 标签会在测试通过后创建 GitHub Release。带 `-alpha`、`-beta` 或 `-rc` 编号的版本标记为预发布。手动运行 **Release Server** 可下载工作流制品，不创建公开版本。发布流程到此结束，安装和升级由使用者自行决定。
 
-| 手动选项 | 行为 |
-| --- | --- |
-| 均不选 | 测试并构建制品 |
-| 仅勾选 `check_hosts` | 在构建后用实际部署凭据对五台机器做只读检查 |
-| 仅勾选 `deploy` | 正式版执行生产部署，不新建 GitHub Release |
+- Linux x64 服务端、Web 播放器和管理后台可单独下载。
+- 完整包包含上述程序、数据库结构和通用的 [Compose](deploy/docker-compose.yml)、[Caddy](deploy/Caddyfile) 与 [环境变量示例](deploy/.env.example)。
+- 新版本为 `SHA256SUMS` 生成 GitHub 构建证明。下载完整的一组文件后，在同一目录运行以下命令，用实际标签替换 `vX.Y.Z`。
 
-构建和部署使用不同的运行器。只有生产任务的最后一步接收部署凭据。仓库 Secrets 包括 `DEPLOY_SSH_KEY_B64`、`DEPLOY_KNOWN_HOSTS`（五台已核验的 SSH 主机公钥行）、`DEPLOY_EDGE_HOST`、`DEPLOY_API_HOST`、`DEPLOY_MEDIA_HOST`、`DEPLOY_DB_HOST`、`DEPLOY_STANDBY_HOST` 和 `STANDBY_API_IP`（API 内网 IPv4）。不要把云主账号密钥或 COS 写入密钥交给 Actions。
-
-正式发布先检查五台主机，等待[上海云备份](docs/backup.md)成功，再迁移数据库并按 API、主入口、媒体机顺序更新服务。API 机的 systemd 配置会加入两个入口访问 API 时的内网源地址以及本机地址。显式环境文件配置优先。主站 Web、后台和公共接口验收通过后，同步备用入口并验证 HTTPS。主站失败时尝试恢复应用与静态文件，数据库迁移不自动回退。备用同步失败时任务报错，保留已验收的主站。日常定时备份由数据库机独立执行，DNS 切换和首次服务器初始化不在发布流程中。
+```bash
+gh attestation verify SHA256SUMS -R winlean/star-music-server --source-ref refs/tags/vX.Y.Z
+sha256sum -c SHA256SUMS
+```
 
 许可证见 [LICENSE](LICENSE)。

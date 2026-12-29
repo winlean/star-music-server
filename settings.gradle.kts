@@ -41,11 +41,11 @@ dependencyResolutionManagement {
             }
             maven(repoCatalog.getValue("maven-central-google"))
             mavenCentral()
-            listOf("winlean-maven", "winlean-level", "cnb-maven", "compose-dev", "jetbrains-cache")
+            listOf("winlean-maven", "winlean-level", "compose-dev", "jetbrains-cache")
                 .forEach { maven(repoCatalog.getValue(it)) }
         } else {
             mavenLocal()
-            listOf("winlean-maven", "winlean-level", "cnb-maven", "maven-central", "zxhhyj", "compose-dev", "jetbrains-cache", "google")
+            listOf("winlean-maven", "winlean-level", "maven-central", "zxhhyj", "compose-dev", "jetbrains-cache", "google")
                 .forEach { maven(repoCatalog.getValue(it)) }
         }
     }

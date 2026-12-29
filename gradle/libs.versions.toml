@@ -42,7 +42,7 @@ androidxStartup = "1.2.0"
 androidCompileSdk = "37"
 androidMinSdk = "30"
 androidTargetSdk = "36"
-# storm 已拆为独立仓库，坐标发布在 CNB Maven；鸿蒙侧是 -ohos 后缀的 artifactId，版本号相同。
+# storm 已拆为独立仓库，制品发布在 winlean/maven-repo。鸿蒙侧是 -ohos 后缀的 artifactId，版本号相同。
 storm = "0.1.0-SNAPSHOT"
 # 驱动 SPI / 方言 / sqlx4k 驱动与 storm 统一使用最新已发布版本。
 storm-spi = "0.1.0-SNAPSHOT"
