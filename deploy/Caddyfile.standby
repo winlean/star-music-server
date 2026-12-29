@@ -1,0 +1,79 @@
+# Backup for the two production sites. The upstream is the API machine on the
+# private network. Neither the primary edge nor public DNS is an upstream.
+(star_https) {
+	tls {
+		issuer acme {
+			disable_tlsalpn_challenge
+		}
+	}
+}
+
+(star_control) {
+	reverse_proxy {$STAR_STANDBY_API} {
+		transport http {
+			dial_timeout 3s
+			read_timeout 60s
+		}
+	}
+}
+
+(star_static) {
+	@wasm path *.wasm
+	header @wasm Content-Type application/wasm
+	try_files {path} /index.html
+	file_server
+}
+
+music.zxhhyj.com {
+	import star_https
+	encode zstd gzip
+	header X-Content-Type-Options nosniff
+	header Referrer-Policy no-referrer
+
+	@data path /api/v1/stream /api/v1/uploads
+	handle @data {
+		reverse_proxy {$STAR_STANDBY_DATA} {
+			transport http {
+				dial_timeout 3s
+				read_timeout 10m
+				write_timeout 10m
+			}
+		}
+	}
+	@restricted path /api/v1/uploads/* /api/v1/media/upload /api/v1/media/health
+	handle @restricted {
+		respond 404
+	}
+	@control {
+		path /api/*
+		not path /api/v1/stream /api/v1/uploads /api/v1/uploads/* /api/v1/media/upload /api/v1/media/health
+	}
+	handle @control {
+		import star_control
+	}
+	handle_path /app/* {
+		root * /srv/star-music/current/web
+		import star_static
+	}
+	handle {
+		redir /app/ 302
+	}
+}
+
+admin.music.zxhhyj.com {
+	import star_https
+	encode zstd gzip
+	header {
+		X-Robots-Tag "noindex, nofollow"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Cache-Control no-store
+	}
+	handle /api/* {
+		import star_control
+	}
+	handle {
+		root * /srv/star-music/current/admin
+		import star_static
+	}
+}

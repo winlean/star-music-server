@@ -21,9 +21,14 @@ on:
         required: true
         default: false
         type: boolean
+      check_hosts:
+        description: 'Read-only production checks after packaging (leave deploy off)'
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
-  group: star-music-server-release-${{ github.ref }}
+  group: star-music-server-release
   cancel-in-progress: false
 
 permissions:
@@ -48,45 +53,34 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-  release:
-    name: Package, Release and Deploy
+  build:
+    name: Build and package release
     needs: [verify, resolve-client]
-    permissions:
-      contents: write
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      mode: ${{ steps.meta.outputs.mode }}
+      artifact: ${{ steps.assets.outputs.artifact-id }}
     runs-on: ubuntu-latest
     env:
       GRADLE_MAX_WORKERS: '4'
     steps:
-      - name: Determine release metadata
-        id: meta
-        env:
-          REQUESTED_VERSION: ${{ inputs.version }}
-          CLIENT_SHA: ${{ needs.resolve-client.outputs.client_sha }}
-        run: |
-          [[ "$CLIENT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Missing Web client SHA"; exit 1; }
-          echo "Pinned Web client \`$CLIENT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            ver="$REQUESTED_VERSION"
-            ver="${ver#server-v}"
-            ver="${ver#v}"
-            tag="v${ver}"
-            should_deploy="${{ inputs.deploy }}"
-          else
-            tag="${GITHUB_REF_NAME}"
-            ver="${tag#server-v}"
-            ver="${ver#v}"
-            should_deploy="true"
-          fi
-          {
-            echo "version=$ver"
-            echo "tag=$tag"
-            echo "should_deploy=$should_deploy"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Checkout server
         uses: actions/checkout@v4
         with:
           path: server
+          persist-credentials: false
+
+      - name: Determine release metadata
+        id: meta
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          REQUEST_DEPLOY: ${{ inputs.deploy }}
+          CHECK_HOSTS: ${{ inputs.check_hosts }}
+          CLIENT_SHA: ${{ needs.resolve-client.outputs.client_sha }}
+        run: |
+          [[ "$CLIENT_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          echo "Pinned Web client $CLIENT_SHA" >> "$GITHUB_STEP_SUMMARY"
+          bash server/.cnb/scripts/release-plan.sh >> "$GITHUB_OUTPUT"
 
       - name: Checkout client for Web bundle
         uses: actions/checkout@v4
@@ -142,6 +136,7 @@ jobs:
           chmod 0755 "$bundle/server/star-music-server.kexe"
           cp deploy/docker-compose.yml deploy/Caddyfile deploy/api.Dockerfile deploy/backup.sh \
             deploy/.env.example "$bundle/deploy/"
+          cp -R deploy/backup "$bundle/deploy/"
           cp docs/db/schema.sql "$bundle/db/schema.sql"
           cp -a app-wasm/build/dist/wasmJs/productionExecutable/. "$bundle/web/"
           cp -a admin/build/dist/wasmJs/productionExecutable/. "$bundle/admin/"
@@ -156,42 +151,94 @@ jobs:
             "star-music-web-$RELEASE_VERSION.tar.zst" "star-music-admin-$RELEASE_VERSION.tar.zst" \
             "star-music-server-$RELEASE_VERSION-linux-x64.kexe" > SHA256SUMS)
 
-      - name: Upload GitHub Release assets
-        if: github.event_name == 'push'
+      - name: Save immutable release bundle
+        id: assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            server/build/release/*.tar.zst
+            server/build/release/*.kexe
+            server/build/release/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    name: Publish GitHub release
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+      - name: Upload verified release assets
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.meta.outputs.tag }}
-          VER: ${{ steps.meta.outputs.version }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VER: ${{ needs.build.outputs.version }}
         run: |
-          cd server
-          gh release create "$TAG" \
-            "build/release/star-music-${VER}-fullstack.tar.zst" \
-            "build/release/star-music-web-${VER}.tar.zst" \
-            "build/release/star-music-admin-${VER}.tar.zst" \
-            "build/release/star-music-server-${VER}-linux-x64.kexe" \
-            "build/release/SHA256SUMS" \
-            --title "Star Music Server $VER" \
-            --notes "Star Music Server $VER (Native binary, Web player, Admin wasm, deploy bundle)" || \
-          gh release upload "$TAG" --clobber \
-            "build/release/star-music-${VER}-fullstack.tar.zst" \
-            "build/release/star-music-web-${VER}.tar.zst" \
-            "build/release/star-music-admin-${VER}.tar.zst" \
-            "build/release/star-music-server-${VER}-linux-x64.kexe" \
-            "build/release/SHA256SUMS"
+          sha256sum -c SHA256SUMS
+          assets=("star-music-$VER-fullstack.tar.zst" "star-music-web-$VER.tar.zst"
+                  "star-music-admin-$VER.tar.zst" "star-music-server-$VER-linux-x64.kexe" SHA256SUMS)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber "${assets[@]}"
+          else
+            gh release create "$TAG" --verify-tag "${assets[@]}" --title "Star Music Server $VER" \
+              --notes "Star Music Server $VER (Native binary, Web player, Admin wasm, deploy bundle)"
+          fi
 
-      - name: Deploy release to servers
-        if: ${{ steps.meta.outputs.should_deploy == 'true' && !contains(steps.meta.outputs.version, '-rc') }}
-        working-directory: server
+  production:
+    name: Production / ${{ needs.build.outputs.mode }}
+    needs: [build, publish]
+    if: >-
+      !cancelled() && github.repository == 'winlean/star-music-server' &&
+      needs.build.result == 'success' &&
+      (needs.build.outputs.mode == 'deploy' || needs.build.outputs.mode == 'check') &&
+      ((github.event_name == 'push' && needs.publish.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+      - name: Verify checksums and extract static assets
+        working-directory: ${{ runner.temp }}/release
         env:
-          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          VER: ${{ needs.build.outputs.version }}
+        run: |
+          sha256sum -c SHA256SUMS
+          mkdir web admin
+          tar --zstd -xf "star-music-web-$VER.tar.zst" -C web
+          tar --zstd -xf "star-music-admin-$VER.tar.zst" -C admin
+          test -z "$(find web admin ! -type f ! -type d -print -quit)"
+      - name: Check five hosts or deploy the verified build
+        env:
+          MODE: ${{ needs.build.outputs.mode }}
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          RELEASE_ASSETS: ${{ runner.temp }}/release
           DEPLOY_SSH_KEY_B64: ${{ secrets.DEPLOY_SSH_KEY_B64 }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           DEPLOY_EDGE_HOST: ${{ secrets.DEPLOY_EDGE_HOST }}
           DEPLOY_API_HOST: ${{ secrets.DEPLOY_API_HOST }}
           DEPLOY_MEDIA_HOST: ${{ secrets.DEPLOY_MEDIA_HOST }}
           DEPLOY_DB_HOST: ${{ secrets.DEPLOY_DB_HOST }}
+          DEPLOY_STANDBY_HOST: ${{ secrets.DEPLOY_STANDBY_HOST }}
+          STANDBY_API_IP: ${{ secrets.STANDBY_API_IP }}
         run: |
-          if [[ -z "${DEPLOY_SSH_KEY_B64:-}" ]]; then
-            echo "::error::DEPLOY_SSH_KEY_B64 secret is not configured in winlean/star-music-server"
-            exit 1
-          fi
-          bash .cnb/scripts/deploy-release.sh
+          : "${DEPLOY_KNOWN_HOSTS:?Missing five-host SSH pins}" "${DEPLOY_STANDBY_HOST:?Missing standby}" "${STANDBY_API_IP:?Missing API private address}"
+          case "$MODE" in
+            check) bash .cnb/scripts/deploy-release.sh --check ;;
+            deploy) bash .cnb/scripts/deploy-release.sh ;;
+            *) exit 1 ;;
+          esac

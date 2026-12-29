@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Star Music database backup (Shanghai)
+
+[Timer]
+OnCalendar=*-*-* 03:10:00 Asia/Shanghai
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

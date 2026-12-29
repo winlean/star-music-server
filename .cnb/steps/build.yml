@@ -129,6 +129,7 @@
     chmod 0755 "$bundle/server/star-music-server.kexe"
     cp deploy/docker-compose.yml deploy/Caddyfile deploy/api.Dockerfile deploy/backup.sh \
         deploy/.env.example "$bundle/deploy/"
+    cp -R deploy/backup "$bundle/deploy/"
     cp docs/db/schema.sql "$bundle/db/schema.sql"
     cp -a app-wasm/build/dist/wasmJs/productionExecutable/. "$bundle/web/"
     cp -a admin/build/dist/wasmJs/productionExecutable/. "$bundle/admin/"

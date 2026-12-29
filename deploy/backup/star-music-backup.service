@@ -1,0 +1,24 @@
+[Unit]
+Description=Star Music encrypted database backup to Shanghai COS
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=postgres
+EnvironmentFile=/etc/star-music-backup/bucket.env
+LoadCredentialEncrypted=id:/etc/star-music-backup/id
+LoadCredentialEncrypted=key:/etc/star-music-backup/key
+RuntimeDirectory=star-music-backup
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -IB /opt/star-music-backup/runner.py
+TimeoutStartSec=15min
+LimitCORE=0
+MemoryMax=512M
+MemorySwapMax=0
+NoNewPrivileges=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictSUIDSGID=true

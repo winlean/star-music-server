@@ -18,6 +18,19 @@ permissions:
   contents: read
 
 jobs:
+  deployment-tests:
+    name: Deployment and backup checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify scripts and release gates without credentials
+        run: |
+          for script in .cnb/scripts/*.sh deploy/*.sh deploy/backup/*.sh; do bash -n "$script"; done
+          shellcheck -S warning .cnb/scripts/*.sh deploy/*.sh deploy/backup/*.sh
+          python3 -B -m unittest discover -s deploy/tests -v
+
   verify-jvm:
     name: JVM tests and PostgreSQL integration
     runs-on: ubuntu-latest
@@ -74,7 +87,7 @@ jobs:
           reports = Path("server-native/build/test-results/jvmTest")
           print("### PostgreSQL 16")
           invalid = []
-          for name in ("PostgresIntegrationTest", "PostgresAdminIntegrationTest", "PostgresSdkIntegrationTest"):
+          for name in ("PostgresIntegrationTest", "PostgresAdminIntegrationTest", "PostgresSdkIntegrationTest", "PostgresSecurityTest"):
               path = reports / f"TEST-com.zxhhyj.starmusic.native.{name}.xml"
               cases = ElementTree.parse(path).findall("testcase") if path.is_file() else []
               passed = sum(not any(case.find(k) is not None for k in ("skipped", "failure", "error")) for case in cases)

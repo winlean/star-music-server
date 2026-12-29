@@ -1,0 +1,18 @@
+{
+  "version": "2.0",
+  "statement": [
+    {
+      "effect": "allow",
+      "action": ["name/cos:PutObject"],
+      "resource": [
+        "qcs::cos:ap-shanghai:uid/YOUR_APPID:star-music-backup-YOUR_APPID/postgres/daily/*"
+      ],
+      "condition": {
+        "string_equal": {
+          "cos:x-cos-forbid-overwrite": "true",
+          "cos:x-cos-acl": "private"
+        }
+      }
+    }
+  ]
+}
