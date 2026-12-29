@@ -12,6 +12,7 @@ import io.ktor.server.application.install
 import io.ktor.server.application.pluginOrNull
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import kotlinx.serialization.json.Json
 
@@ -36,10 +37,21 @@ internal fun Application.installApiPlugins() {
     }
     if (pluginOrNull(StatusPages) == null) {
         install(StatusPages) {
+            exception<Limited> { call, cause ->
+                call.guard?.recordLimit()
+                call.response.header("Retry-After", cause.seconds.toString())
+                call.response.header("Cache-Control", "no-store")
+                val status = if (cause.busy) HttpStatusCode.ServiceUnavailable else HttpStatusCode.TooManyRequests
+                call.respond(status, ErrorResponse(if (cause.busy) "service_busy" else "rate_limited"))
+            }
             exception<AuthError> { call, cause ->
                 if (cause is AuthError.InvalidSession) {
                     call.respond(HttpStatusCode.Unauthorized, ErrorResponse("invalid or expired token"))
                 } else {
+                    if (statusOf(cause) == HttpStatusCode.TooManyRequests) {
+                        call.guard?.recordLimit()
+                        call.response.header("Retry-After", if (cause is AuthError.TooManyLoginAttempts) "900" else "60")
+                    }
                     call.respond(statusOf(cause), ErrorResponse(cause.message ?: "error"))
                 }
             }

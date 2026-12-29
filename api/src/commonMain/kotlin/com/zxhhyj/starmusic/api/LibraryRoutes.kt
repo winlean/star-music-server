@@ -17,6 +17,8 @@ import com.zxhhyj.music.protocol.music.SubscriptionDto
 import com.zxhhyj.music.protocol.music.SubscriptionResponse
 import com.zxhhyj.music.protocol.music.TrackDto
 import com.zxhhyj.music.protocol.music.TrackListResponse
+import io.ktor.server.request.path
+import com.zxhhyj.music.protocol.StarMusicApiPaths
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
@@ -106,7 +108,7 @@ internal suspend fun io.ktor.server.application.ApplicationCall.requireUser(auth
     val header = request.headers[HttpHeaders.Authorization] ?: throw AuthError.InvalidSession
     val token = header.removePrefix("Bearer ").trim()
     if (token.isEmpty() || token == header) throw AuthError.InvalidSession
-    return auth.authenticate(token)
+    return auth.authenticate(token).also { guard?.account(it, request.path() == StarMusicApiPaths.SEARCH) }
 }
 
 internal suspend fun io.ktor.server.application.ApplicationCall.requireUser(authenticate: suspend (String) -> String): String {
@@ -188,6 +190,7 @@ fun Application.transferModule(
             get("/tracks/{id}/download") {
                 val userId = call.requireUser(auth)
                 val id = requireNotNull(call.parameters["id"]) { "missing id" }
+                call.guard?.allow(TransferKind.DOWNLOAD)
                 val url = if (directDelivery != null && call.request.queryParameters["delivery"] == "direct") {
                     service.downloadUrl(userId, id, monthStartDay(), directDelivery)
                 } else {

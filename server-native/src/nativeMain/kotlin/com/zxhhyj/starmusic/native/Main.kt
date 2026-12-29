@@ -1,5 +1,8 @@
 package com.zxhhyj.starmusic.native
 
+import com.zxhhyj.starmusic.api.SecurityGuard
+import com.zxhhyj.starmusic.api.installSecurity
+import com.zxhhyj.starmusic.api.DisabledCodeSender
 import com.zxhhyj.starmusic.api.BalancedDeliveryUrls
 import com.zxhhyj.starmusic.api.MediaLoadMeter
 import com.zxhhyj.starmusic.api.mediaGrantModule
@@ -73,7 +76,7 @@ import kotlinx.coroutines.runBlocking
  * 而且两者扩容节奏完全不同（带宽不够加 data，接口慢加 api）。
  */
 fun main() {
-    val config = ServerConfig.fromEnv()
+    val config = ServerConfig.fromEnv(::env)
     val db = openDatabase(config)
 
     when (config.role) {
@@ -85,14 +88,24 @@ fun main() {
     }
 }
 
+private fun security(config: ServerConfig, db: ServerDatabase): SecurityGuard {
+    val guard = SecurityGuard(
+        PgGuardStore(db.postgres), ::epochMillis, config.trustedProxies,
+        config.mediaNodeCapacityBps.takeIf { config.role == "data" }, config.maxStreams,
+    )
+    runBlocking { guard.sync() }
+    return guard
+}
+
 /** 数据面：验证访问令牌或取流票据，转发媒体字节并记账。 */
 private fun runData(config: ServerConfig, db: ServerDatabase) {
+    val guard = security(config, db)
     val delivery = deliveryOf(config)
         ?: error("ROLE=data 需要 APP_BASE_URL 且 PLAY_SIGN_SECRET ≥ $MIN_SIGN_SECRET 字符")
     val cos = cosConfigOf(config)
         ?: error("ROLE=data 需要 COS_BUCKET / COS_SECRET_ID / COS_SECRET_KEY")
 
-    val access = AccessToken(requireNotNull(config.accessTokenSecretCandidate) { "ROLE=data requires an access token secret" })
+    val access = AccessToken(config.accessTokenSecret)
     val dataUsers = PgUserRepository(db.storm)
     val tracks = PgTrackRepository(db.storm, db.postgres)
     val quotas = PgUserQuotaRepository(db.storm)
@@ -113,6 +126,7 @@ private fun runData(config: ServerConfig, db: ServerDatabase) {
             port = config.port
         })
     }) {
+        installSecurity(guard)
         streamModule(
             tickets = delivery.codec,
             tracks = tracks,
@@ -153,6 +167,7 @@ private fun runData(config: ServerConfig, db: ServerDatabase) {
 }
 
 private fun runApi(config: ServerConfig, db: ServerDatabase) {
+    val guard = security(config, db)
     val hasher = Pbkdf2PasswordHasher(iterations = config.passwordHashIterations)
     val users = PgUserRepository(db.storm)
     val sessions = PgSessionRepository(db.storm)
@@ -240,6 +255,7 @@ private fun runApi(config: ServerConfig, db: ServerDatabase) {
             port = config.port
         })
     }) {
+        installSecurity(guard)
         authModule(
             service = service,
             runtime = "kotlin-native",
@@ -253,7 +269,7 @@ private fun runApi(config: ServerConfig, db: ServerDatabase) {
                 monthStartDay = { isoDateOf(epochMillis()).take(8) + "01" },
                 directDelivery = BalancedDeliveryUrls(registry, delivery.codec, delivery.factory),
             )
-            mediaGrantModule(service, registry)
+            if (!config.legacyUploads) mediaGrantModule(service, registry)
         } else {
             println("[warn] 媒体中转未配置，播放/下载路由未启用")
         }
@@ -416,7 +432,7 @@ private fun objectListerOf(config: ServerConfig): ObjectLister {
 }
 
 /**
- * 生产用 SES 发码；凭据缺失时退回控制台，方便本地跑通流程。
+ * 生产用 SES 发码，仅显式开发环境可回退控制台。
  *
  * 退回是有意为之且会打印警告：本地开发不配凭据也能注册，但部署时忘了配会立刻在日志里看到。
  */
@@ -428,6 +444,10 @@ private fun codeSenderOf(
     val key = config.sesSecretKey
     val from = config.sesFromAddress
     if (id.isNullOrBlank() || key.isNullOrBlank() || from.isNullOrBlank()) {
+        if (!config.development) {
+            println("[warn] SES is not configured, verification email disabled")
+            return DisabledCodeSender
+        }
         println("[warn] TENCENT_SECRET_ID / TENCENT_SECRET_KEY / TENCENT_SES_FROM 未配置，验证码只打控制台")
         return ConsoleCodeSender()
     }

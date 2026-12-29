@@ -96,6 +96,28 @@ class AdminRoutesTest {
         return adminAuth.login(ADMIN_EMAIL, ADMIN_PASSWORD, now).accessToken
     }
 
+    @Test
+    fun securityChangesRequireOwnerAndCurrentRevision() = testApplication {
+        val guard = SecurityGuard(GuardFixture(), { now })
+        application.installSecurity(guard)
+        application.adminModule(adminAuth, service, false, 1000L, { now })
+        val owner = adminToken()
+        accounts.insert(com.zxhhyj.starmusic.auth.AdminAccount("other", "other@example.test", "h:$ADMIN_PASSWORD", now))
+        val admin = adminAuth.login("other@example.test", ADMIN_PASSWORD, now).accessToken
+        val path = com.zxhhyj.starmusic.security.SECURITY_PATH
+        suspend fun update(token: String, body: String) = client.put(path) {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        assertEquals(401, client.get(path).status.value)
+        assertEquals(403, update(admin, "{}").status.value)
+        assertEquals(400, update(owner, """{"mailMinute":100}""").status.value)
+        assertEquals(200, update(owner, """{"emergency":true}""").status.value)
+        assertEquals(409, update(owner, "{}").status.value)
+        assertTrue(guard.store.overview().policy.emergency)
+    }
+
     private fun withApp(deviceLimitEnforced: Boolean = false, block: suspend ApplicationTestBuilder.() -> Unit) =
         testApplication {
             application.adminModule(adminAuth, service, deviceLimitEnforced, totalCapacityBytes = 100L * 1024 * 1024 * 1024, nowMillis = { now })

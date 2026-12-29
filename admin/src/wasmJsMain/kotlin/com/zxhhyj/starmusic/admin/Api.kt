@@ -1,6 +1,7 @@
 package com.zxhhyj.starmusic.admin
 
 import com.zxhhyj.music.protocol.AdminApiPaths
+import com.zxhhyj.starmusic.security.*
 import com.zxhhyj.music.protocol.admin.AdminAccountDto
 import com.zxhhyj.music.protocol.admin.AdminAccountListResponse
 import com.zxhhyj.music.protocol.admin.AdminAnnouncementDto
@@ -366,6 +367,9 @@ class AdminApi(baseUrl: String, initialToken: String? = null, initialExpiresAt: 
         }.decodeText()
 
     // ---------------------------------------------------------------- 全站观测与运维
+
+    suspend fun security(): SecurityOverview = getJson(SECURITY_PATH)
+    suspend fun saveSecurity(policy: SecurityPolicy): SecurityOverview = putJson(SECURITY_PATH, policy)
 
     suspend fun overview(): AdminOverviewDto = getJson(AdminApiPaths.OVERVIEW)
 

@@ -1,5 +1,8 @@
 package com.zxhhyj.starmusic.auth
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
 /** 管理员账号。与用户账号（`t_user`）**完全隔离**，不共享表、不共享令牌语义。 */
 public data class AdminAccount(
     val id: String,
@@ -72,6 +75,8 @@ public class AdminAuthService(
     private val policy: PasswordPolicy = PasswordPolicy(),
 ) {
 
+    private val failureLock = Mutex()
+    private var sweepAt = 0L
     private val failures = mutableMapOf<String, MutableList<Long>>()
 
     private fun prune(target: String, now: Long) {
@@ -80,14 +85,21 @@ public class AdminAuthService(
         if (list.isEmpty()) failures.remove(target)
     }
 
-    private fun isLocked(target: String, now: Long): Boolean {
+    private suspend fun isLocked(target: String, now: Long): Boolean = failureLock.withLock {
+        if (now >= sweepAt) {
+            failures.entries.removeAll { it.value.none { time -> now - time < LOGIN_FAILURE_WINDOW_MILLIS } }
+            sweepAt = now + 30_000
+        }
+        if (failures.size >= 16_384 && target !in failures) return@withLock true
         prune(target, now)
-        return (failures[target]?.size ?: 0) >= LOGIN_FAILURE_MAX_ATTEMPTS
+        (failures[target]?.size ?: 0) >= LOGIN_FAILURE_MAX_ATTEMPTS
     }
 
-    private fun recordFailure(target: String, now: Long) {
+    private suspend fun recordFailure(target: String, now: Long) = failureLock.withLock {
         prune(target, now)
-        failures.getOrPut(target) { mutableListOf() } += now
+        if (failures.size >= 16_384 && target !in failures) return@withLock
+        val recent = failures.getOrPut(target) { mutableListOf() }
+        if (recent.size < LOGIN_FAILURE_MAX_ATTEMPTS) recent += now
     }
 
     /** 登录成功返回管理令牌；账号不存在与密码错误给同一个错误，避免枚举管理员。 */
@@ -110,7 +122,7 @@ public class AdminAuthService(
             recordFailure(target, now)
             throw AuthError.TotpInvalid
         }
-        failures.remove(target)
+        failureLock.withLock { failures.remove(target) }
         return issue(account, now)
     }
 

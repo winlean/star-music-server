@@ -22,7 +22,6 @@
 	@data path /api/v1/stream /api/v1/uploads
 	handle @data {
 		reverse_proxy data:8082 {
-			flush_interval -1
 			transport http {
 				read_timeout 10m
 				write_timeout 10m
@@ -49,7 +48,6 @@
 	@data path /api/v1/stream /api/v1/uploads
 	handle @data {
 		reverse_proxy data:8082 {
-			flush_interval -1
 			transport http {
 				read_timeout 10m
 				write_timeout 10m

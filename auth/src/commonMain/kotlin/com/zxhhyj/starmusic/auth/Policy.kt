@@ -1,5 +1,8 @@
 package com.zxhhyj.starmusic.auth
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
 sealed interface PasswordCheck {
     data object Ok : PasswordCheck
     data object TooShort : PasswordCheck
@@ -33,38 +36,45 @@ class PasswordPolicy(
     }
 }
 
-/**
- * 固定窗口限流。单线程模型下够用；将来 API 多实例时改 Redis 或数据库计数。
- */
+/** 进程内滑动窗口。容量耗尽时保留已有锁定记录，拒绝新增键。 */
 class RateLimiter(
     private val clock: Clock,
     private val windowMillis: Long,
     private val maxEvents: Int,
 ) {
+    private val mutex = Mutex()
     private val buckets = mutableMapOf<String, MutableList<Long>>()
+    private var sweepAt = 0L
 
-    private fun prune(key: String, now: Long): MutableList<Long> {
-        val list = buckets.getOrPut(key) { mutableListOf() }
-        list.removeAll { now - it >= windowMillis }
-        return list
+    private fun prune(key: String, now: Long): MutableList<Long>? {
+        if (now >= sweepAt) {
+            buckets.entries.removeAll { it.value.lastOrNull()?.let { time -> now - time >= windowMillis } != false }
+            sweepAt = now + 30_000
+        }
+        if (key !in buckets && buckets.size >= 16_384) return null
+        return buckets.getOrPut(key) { mutableListOf() }.also { list ->
+            list.removeAll { now - it >= windowMillis }
+        }
     }
 
-    /** 记录一次并返回是否放行。/ Record one event; true when allowed. */
-    fun acquire(key: String): Boolean {
+    suspend fun acquire(key: String): Boolean = mutex.withLock {
         val now = clock.nowMillis()
-        val list = prune(key, now)
-        if (list.size >= maxEvents) return false
+        val list = prune(key, now) ?: return@withLock false
+        if (list.size >= maxEvents) return@withLock false
         list += now
-        return true
+        true
     }
 
-    fun isFull(key: String): Boolean = prune(key, clock.nowMillis()).size >= maxEvents
-
-    fun record(key: String) {
-        prune(key, clock.nowMillis()) += clock.nowMillis()
+    suspend fun isFull(key: String): Boolean = mutex.withLock {
+        (prune(key, clock.nowMillis())?.size ?: maxEvents) >= maxEvents
     }
 
-    fun reset(key: String) {
-        buckets.remove(key)
+    suspend fun record(key: String) = mutex.withLock {
+        val now = clock.nowMillis()
+        prune(key, now)?.let { if (it.size < maxEvents) it += now }
+    }
+
+    suspend fun reset(key: String) {
+        mutex.withLock { buckets.remove(key) }
     }
 }

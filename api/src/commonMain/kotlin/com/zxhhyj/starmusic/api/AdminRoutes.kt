@@ -64,6 +64,8 @@ import com.zxhhyj.starmusic.auth.AdminAuthService
 import com.zxhhyj.starmusic.auth.AdminPrincipal
 import com.zxhhyj.starmusic.auth.AuthError
 import com.zxhhyj.starmusic.auth.AuthService
+import com.zxhhyj.starmusic.security.SECURITY_PATH
+import com.zxhhyj.starmusic.security.SecurityPolicy
 import com.zxhhyj.starmusic.auth.CodePurpose
 import com.zxhhyj.starmusic.library.AdminError
 import com.zxhhyj.starmusic.library.AdminAuditEntry
@@ -107,7 +109,7 @@ fun Application.adminModule(
     nowMillis: () -> Long,
     /** 用户端认证服务：后台代发"重置密码"验证码时使用。 */
     auth: AuthService? = null,
-    codeSender: CodeSender = ConsoleCodeSender(),
+    codeSender: CodeSender = DisabledCodeSender,
     /** 公告等实体的 id 生成器；生产由 server-native 注入密码学随机。 */
     newId: () -> String = { "ann_" + Random.nextLong().toString(16).removePrefix("-") },
     /** epoch 毫秒 → ISO 日期（yyyy-MM-dd），用于全站流量统计的日界。 */
@@ -118,11 +120,32 @@ fun Application.adminModule(
     installApiPlugins()
 
     routing {
+        get(SECURITY_PATH) {
+            call.requireAdmin(adminAuth, nowMillis())
+            val guard = call.guard ?: throw Limited(30, true)
+            call.respond(guard.store.overview())
+        }
+        put(SECURITY_PATH) {
+            val principal = call.requireAdmin(adminAuth, nowMillis(), write = true)
+            requireOwner(principal)
+            val policy = call.receive<SecurityPolicy>()
+            if (!policy.valid()) throw AdminError.InvalidArgument
+            val guard = call.guard ?: throw Limited(30, true)
+            if (!guard.store.save(policy, principal.id)) {
+                call.respond(HttpStatusCode.Conflict, ErrorResponse("stale_policy"))
+                return@put
+            }
+            guard.sync()
+            call.respond(guard.store.overview())
+        }
         post(AdminApiPaths.LOGIN) {
+            call.guard?.sensitive(call, "admin-login", 10, 60)
             val body = call.receive<AdminLoginRequest>()
             val now = nowMillis()
             try {
-                val session = adminAuth.login(body.email, body.password, now, body.totpCode)
+                val session = call.passwordWork(admin = true) {
+                    adminAuth.login(body.email, body.password, now, body.totpCode)
+                }
                 try {
                     service.recordAudit(
                         session.adminId,
@@ -427,8 +450,7 @@ fun Application.adminModule(
             val user = service.user(call.pathParam("id"))
             if (user.email.isBlank()) throw AdminError.InvalidArgument
             val authService = auth ?: error("auth service not configured")
-            val code = authService.requestCode(user.email, CodePurpose.RESET)
-            codeSender.send(user.email, CodePurpose.RESET, code)
+            call.issueCode(authService, codeSender, user.email, CodePurpose.RESET)
             service.recordAudit(principal.id, "user.reset_code", user.id, "email=${user.email}", nowMillis())
             call.respond(HttpStatusCode.NoContent)
         }

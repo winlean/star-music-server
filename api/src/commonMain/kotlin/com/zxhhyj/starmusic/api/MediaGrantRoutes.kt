@@ -30,6 +30,7 @@ fun Application.mediaGrantModule(
     routing {
         post(StarMusicApiPaths.MEDIA_UPLOAD_GRANTS) {
             val userId = call.requireUser(auth)
+            call.guard?.allow(TransferKind.UPLOAD)
             val size = call.receive<UploadGrantRequest>().sizeBytes
             if (size <= 0) {
                 call.respond(HttpStatusCode.BadRequest, ErrorResponse("upload must not be empty"))
@@ -48,6 +49,8 @@ fun Application.mediaGrantModule(
                 null
             }
             if (grant == null) {
+                call.response.header("Retry-After", "15")
+                call.guard?.recordLimit()
                 call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("no media upload node available"))
                 return@post
             }

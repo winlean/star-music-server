@@ -218,6 +218,22 @@ class StreamRoutesTest {
     }
 
     @Test
+    fun emergencyPreventsDownloadsButNotPlayback() = testApplication {
+        val store = GuardFixture().also { it.policy = it.policy.copy(emergency = true) }
+        val guard = SecurityGuard(store, { now })
+        guard.sync()
+        application.installSecurity(guard)
+        application.streamModule(codec, tracks, quotas, reader, { day }, { now })
+        val download = client.get("/api/v1/stream?ticket=${codec.encode(grant(DeliveryKind.DOWNLOAD))}")
+        assertEquals(HttpStatusCode.ServiceUnavailable, download.status)
+        assertEquals("15", download.headers["Retry-After"])
+        val play = client.get("/api/v1/stream?ticket=${codec.encode(grant(DeliveryKind.PLAY))}")
+        assertEquals(HttpStatusCode.OK, play.status)
+        assertEquals(audio.size, play.readRawBytes().size)
+        assertEquals(0, store.claimed)
+    }
+
+    @Test
     fun streamServesBytesAndRecordsTraffic() = testApplication {
         application.streamModule(
             tickets = codec,

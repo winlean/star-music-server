@@ -10,6 +10,7 @@ internal fun ApplicationCall.allowMediaOrigin(origin: String?): Boolean {
     val requestOrigin = request.headers[HttpHeaders.Origin] ?: return true
     if (origin == null || requestOrigin != origin) return false
     response.header(HttpHeaders.AccessControlAllowOrigin, origin)
+    response.header(HttpHeaders.AccessControlExposeHeaders, "Retry-After")
     response.header(HttpHeaders.Vary, HttpHeaders.Origin)
     return true
 }

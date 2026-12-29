@@ -35,9 +35,10 @@ class AuthService(
     private val loginFailures = RateLimiter(clock, config.loginFailLockMillis, config.loginFailMaxAttempts)
 
     /** 生成验证码。生产环境不把 code 返回给调用方，交给邮件通道。 */
-    suspend fun requestCode(email: String, purpose: CodePurpose): String {
+    suspend fun requestCode(email: String, purpose: CodePurpose, reserve: suspend (String) -> Unit = {}): String {
         val target = normalizeEmail(email) ?: throw AuthError.InvalidEmail
         if (!codeLimiter.acquire("${purpose.name}:$target")) throw AuthError.CodeTooFrequent
+        reserve(target)
         val code = generateCode()
         codes.insert(
             CodeRecord(

@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zxhhyj.starmusic.admin.resources.Res
+import com.zxhhyj.starmusic.admin.resources.ic_security
 import com.zxhhyj.starmusic.admin.resources.ic_material_format_list_bulleted
 import com.zxhhyj.starmusic.admin.resources.ic_material_label
 import com.zxhhyj.starmusic.admin.resources.ic_material_person
@@ -43,9 +44,10 @@ import com.zxhhyj.ui.theme.LocalContentColor
 import com.zxhhyj.ui.theme.StarTheme
 import org.jetbrains.compose.resources.vectorResource
 
-/** 后台的七个页面；顺序即侧栏与底部导航的顺序。 / The seven console pages, in navigation order. */
+/** 后台页面；顺序即侧栏与底部导航的顺序。 / The console pages, in navigation order. */
 enum class AdminScreen {
     Overview,
+    Security,
     Users,
     Plans,
     Content,
@@ -57,6 +59,7 @@ enum class AdminScreen {
 @Composable
 internal fun AdminScreen.label(strings: AdminStrings): String = when (this) {
     AdminScreen.Overview -> strings.navOverview
+    AdminScreen.Security -> strings.navSecurity
     AdminScreen.Users -> strings.navUsers
     AdminScreen.Plans -> strings.navPlans
     AdminScreen.Content -> strings.navContent
@@ -67,6 +70,7 @@ internal fun AdminScreen.label(strings: AdminStrings): String = when (this) {
 
 @Composable
 internal fun AdminScreen.icon(): ImageVector = when (this) {
+    AdminScreen.Security -> vectorResource(Res.drawable.ic_security)
     AdminScreen.Overview -> vectorResource(Res.drawable.ic_material_format_list_bulleted)
     AdminScreen.Users -> vectorResource(Res.drawable.ic_material_person)
     AdminScreen.Plans -> vectorResource(Res.drawable.ic_material_label)

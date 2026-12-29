@@ -147,6 +147,7 @@ fun Application.uploadModule(
             return
         }
         if (!activeUploads.tryAcquire()) {
+            if (call.guard != null) throw Limited(10, true)
             call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("upload service busy"))
             return
         }
@@ -155,39 +156,41 @@ fun Application.uploadModule(
         try {
             val userId = legacyUser ?: nodes!!.claimUploadGrant(mediaNode!!.id, length, uploadTicketDigest(ticket!!))
                 ?: throw AuthError.InvalidSession
-            uploadUser = userId
-            loadMeter?.uploadStarted()
-            val track = withTimeout(uploadTimeoutMillis) {
-                service.relayUpload(
-                    userId = userId,
-                    sizeBytes = length,
-                    now = nowMillis(),
-                    newId = newId,
-                    writeObject = { upload ->
-                        writer.put(upload.objectKey, upload.sizeBytes, call.receiveChannel()) { count ->
-                            receivedBytes += count
-                            loadMeter?.received(count)
-                        }
-                    },
-                    deleteObject = writer::delete,
-                    readTags = { upload -> readTags?.invoke(upload.objectKey) },
-                    fallbackTitle = fallbackTitle,
-                    declaredMime = declared.toString(),
-                    requireParsedMetadata = requireParsedMetadata,
-                    writeCover = { upload, tags ->
-                        val cover = tags.coverBytes ?: return@relayUpload null
-                        val key = upload.objectKey + ".cover"
-                        writer.put(
-                            key,
-                            cover.size.toLong(),
-                            io.ktor.utils.io.ByteReadChannel(cover),
-                            contentType = tags.coverMime ?: "image/jpeg",
-                        )
-                        key
-                    },
-                )
+            call.protect(userId, TransferKind.UPLOAD) {
+                uploadUser = userId
+                loadMeter?.uploadStarted()
+                val track = withTimeout(uploadTimeoutMillis) {
+                    service.relayUpload(
+                        userId = userId,
+                        sizeBytes = length,
+                        now = nowMillis(),
+                        newId = newId,
+                        writeObject = { upload ->
+                            writer.put(upload.objectKey, upload.sizeBytes, call.receiveChannel()) { count ->
+                                receivedBytes += count
+                                loadMeter?.received(count)
+                            }
+                        },
+                        deleteObject = writer::delete,
+                        readTags = { upload -> readTags?.invoke(upload.objectKey) },
+                        fallbackTitle = fallbackTitle,
+                        declaredMime = declared.toString(),
+                        requireParsedMetadata = requireParsedMetadata,
+                        writeCover = { upload, tags ->
+                            val cover = tags.coverBytes ?: return@relayUpload null
+                            val key = upload.objectKey + ".cover"
+                            writer.put(
+                                key,
+                                cover.size.toLong(),
+                                io.ktor.utils.io.ByteReadChannel(cover),
+                                contentType = tags.coverMime ?: "image/jpeg",
+                            )
+                            key
+                        },
+                    )
+                }
+                call.respond(HttpStatusCode.Created, track.toDto())
             }
-            call.respond(HttpStatusCode.Created, track.toDto())
         } catch (_: TimeoutCancellationException) {
             call.respond(HttpStatusCode.RequestTimeout, ErrorResponse("upload timed out"))
         } catch (_: ObjectWriteSizeMismatch) {

@@ -22,6 +22,7 @@ kotlin {
     }
 
     sourceSets {
+        commonMain { kotlin.srcDir(rootProject.file("security-contract")) }
         // 资源代码生成（Res 类）要求 commonMain 里有 components-resources 的直接依赖，
         // 见 compose 插件 ResourcesExtension.generateResClass 的 auto 判定。
         // Res-class generation requires a direct components-resources dependency in commonMain.

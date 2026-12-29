@@ -95,6 +95,41 @@ class AuthRoutesTest {
     }
 
     @Test
+    fun pausedMailDoesNotIssueOrSendCode() = testApplication {
+        val h = Harness()
+        val store = GuardFixture().also { it.policy = it.policy.copy(mail = false) }
+        val guard = SecurityGuard(store, { h.clock.now })
+        guard.sync()
+        application {
+            installSecurity(guard)
+            authModule(h.service) { _, _, code -> h.lastCode = code }
+        }
+        val response = jsonClient().post("/api/v1/auth/code") {
+            contentType(ContentType.Application.Json)
+            setBody(CodeRequest(email = "a@example.com"))
+        }
+        assertEquals(503, response.status.value)
+        assertEquals("60", response.headers["Retry-After"])
+        assertEquals(null, h.lastCode)
+        assertEquals(0, store.mail)
+    }
+
+    @Test
+    fun unavailableSenderDoesNotIssueCode() = testApplication {
+        val h = Harness()
+        application { authModule(h.service) }
+        val http = jsonClient()
+        repeat(2) {
+            val result = http.post("/api/v1/auth/code") {
+                contentType(ContentType.Application.Json)
+                setBody(CodeRequest(email = "a@example.com"))
+            }
+            assertEquals(503, result.status.value)
+            assertEquals("60", result.headers["Retry-After"])
+        }
+    }
+
+    @Test
     fun codeEndpointSendsMail() = testApplication {
         val h = Harness()
         application { authModule(h.service) { email, purpose, code -> h.lastCode = code; h.lastEmail = email } }

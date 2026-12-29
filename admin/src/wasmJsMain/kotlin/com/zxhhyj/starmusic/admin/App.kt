@@ -156,6 +156,7 @@ private fun AdminSession(
         } else {
             when (effectiveScreen) {
                 AdminScreen.Overview -> OverviewScreen(current)
+                AdminScreen.Security -> SecurityScreen(current)
                 AdminScreen.Users -> UsersScreen(current)
                 AdminScreen.Plans -> PlansScreen(current)
                 AdminScreen.Content -> ContentScreen(current)

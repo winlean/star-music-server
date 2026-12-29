@@ -1,5 +1,6 @@
 package com.zxhhyj.starmusic.api
 
+import com.zxhhyj.starmusic.library.DeliveryKind
 import com.zxhhyj.starmusic.library.LibraryError
 import com.zxhhyj.starmusic.library.QuotaRepository
 import com.zxhhyj.starmusic.library.TrackRepository
@@ -57,59 +58,66 @@ fun Application.streamModule(
             if (grant.nodeId != null && (grant.nodeId != nodeId || !originAllowed)) {
                 throw TransferError.StreamDenied("invalid media node")
             }
-            val track = tracks.find(grant.userId, grant.trackId) ?: throw LibraryError.TrackNotFound
-            val objectKey = if (grant.kind == com.zxhhyj.starmusic.library.DeliveryKind.COVER) {
-                track.coverKey ?: throw TransferError.ObjectMissing
-            } else {
-                track.objectKey
+            val kind = when (grant.kind) {
+                DeliveryKind.PLAY -> TransferKind.PLAY
+                DeliveryKind.DOWNLOAD -> TransferKind.DOWNLOAD
+                DeliveryKind.COVER -> TransferKind.COVER
             }
-            loadMeter?.streamStarted()
-            try {
-                val payload = reader.open(objectKey, call.request.headers[HttpHeaders.Range])
-                    ?: throw TransferError.ObjectMissing
-                val isCover = grant.kind == com.zxhhyj.starmusic.library.DeliveryKind.COVER
-                call.response.header(
-                    HttpHeaders.CacheControl,
-                    if (isCover) {
-                        // 封面是静态图片：允许浏览器缓存到票据过期，重复渲染不再回源。
-                        val remaining = ((grant.expiresAtMillis - now()) / 1000).coerceIn(0, 86_400)
-                        "private, max-age=$remaining"
-                    } else {
-                        "private, no-store"
-                    },
-                )
-                call.response.header(HttpHeaders.AcceptRanges, payload.acceptRanges ?: "bytes")
-                payload.contentRange?.let { call.response.header(HttpHeaders.ContentRange, it) }
-                payload.etag?.let { call.response.header(HttpHeaders.ETag, it) }
-                if (originAllowed && corsOrigin != null) {
-                    call.response.header(HttpHeaders.AccessControlExposeHeaders, "Accept-Ranges, Content-Range, Content-Length, ETag")
+            call.protect(grant.userId, kind) {
+                val track = tracks.find(grant.userId, grant.trackId) ?: throw LibraryError.TrackNotFound
+                val objectKey = if (grant.kind == com.zxhhyj.starmusic.library.DeliveryKind.COVER) {
+                    track.coverKey ?: throw TransferError.ObjectMissing
+                } else {
+                    track.objectKey
                 }
-                call.respondStream(
-                    payload = payload,
-                    contentType = ContentType.parse(
+                loadMeter?.streamStarted()
+                try {
+                    val payload = reader.open(objectKey, call.request.headers[HttpHeaders.Range])
+                        ?: throw TransferError.ObjectMissing
+                    val isCover = grant.kind == com.zxhhyj.starmusic.library.DeliveryKind.COVER
+                    call.response.header(
+                        HttpHeaders.CacheControl,
                         if (isCover) {
-                            payload.contentType?.takeIf { it.startsWith("image/", ignoreCase = true) } ?: "image/jpeg"
+                            // 封面是静态图片：允许浏览器缓存到票据过期，重复渲染不再回源。
+                            val remaining = ((grant.expiresAtMillis - now()) / 1000).coerceIn(0, 86_400)
+                            "private, max-age=$remaining"
                         } else {
-                            track.mime
-                        }
-                    ),
-                    onChunk = { loadMeter?.sent(it) },
-                    onWritten = { bytes ->
-                        if (bytes > 0) {
-                            try {
-                                if (withTimeoutOrNull(5_000L) { quotas.recordUsage(grant.userId, today(), bytes, 0); true } == null) {
-                                    println("[stream] timed out recording outgoing traffic")
-                                }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                println("[stream] unable to record outgoing traffic")
+                            "private, no-store"
+                        },
+                    )
+                    call.response.header(HttpHeaders.AcceptRanges, payload.acceptRanges ?: "bytes")
+                    payload.contentRange?.let { call.response.header(HttpHeaders.ContentRange, it) }
+                    payload.etag?.let { call.response.header(HttpHeaders.ETag, it) }
+                    if (originAllowed && corsOrigin != null) {
+                        call.response.header(HttpHeaders.AccessControlExposeHeaders, "Accept-Ranges, Content-Range, Content-Length, ETag, Retry-After")
+                    }
+                    call.respondStream(
+                        payload = payload,
+                        contentType = ContentType.parse(
+                            if (isCover) {
+                                payload.contentType?.takeIf { it.startsWith("image/", ignoreCase = true) } ?: "image/jpeg"
+                            } else {
+                                track.mime
                             }
-                        }
-                    },
-                )
-            } finally {
-                loadMeter?.streamFinished()
+                        ),
+                        onChunk = { loadMeter?.sent(it); call.guard?.bytes(it) },
+                        onWritten = { bytes ->
+                            if (bytes > 0) {
+                                try {
+                                    if (withTimeoutOrNull(5_000L) { quotas.recordUsage(grant.userId, today(), bytes, 0); true } == null) {
+                                        println("[stream] timed out recording outgoing traffic")
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    println("[stream] unable to record outgoing traffic")
+                                }
+                            }
+                        },
+                    )
+                } finally {
+                    loadMeter?.streamFinished()
+                }
             }
         }
         options(STREAM_PATH) {

@@ -385,3 +385,14 @@ CREATE TABLE IF NOT EXISTS t_email_template (
     html_body  TEXT   NOT NULL,
     updated_at BIGINT NOT NULL
 );
+
+-- Shared limits, media leases and daily security metrics (v14).
+CREATE TABLE IF NOT EXISTS t_security_policy (id INT PRIMARY KEY CHECK (id = 1), revision BIGINT NOT NULL, policy TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS t_security_rate (subject TEXT PRIMARY KEY, hits INT NOT NULL, expires BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_security_rate_expiry ON t_security_rate (expires);
+CREATE TABLE IF NOT EXISTS t_security_mail (id BIGSERIAL PRIMARY KEY, recipient TEXT NOT NULL, sent_at BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_security_mail_time ON t_security_mail (sent_at);
+CREATE TABLE IF NOT EXISTS t_security_transfer (id TEXT PRIMARY KEY, account TEXT NOT NULL, kind TEXT NOT NULL, expires BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_security_transfer_account ON t_security_transfer (account, kind, expires);
+CREATE INDEX IF NOT EXISTS idx_security_transfer_expiry ON t_security_transfer (expires);
+CREATE TABLE IF NOT EXISTS t_security_sample (instance TEXT NOT NULL, day_start BIGINT NOT NULL, requests BIGINT NOT NULL, limited BIGINT NOT NULL, pressure INT NOT NULL, is_data BOOLEAN NOT NULL, sampled BIGINT NOT NULL, PRIMARY KEY (instance, day_start));

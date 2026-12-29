@@ -12,6 +12,7 @@ kotlin {
 
     sourceSets {
         // 测试只跑 JVM：Native 上跑测试要额外的 konan 链路，收益不大。
+        commonMain.dependencies { implementation(libs.kotlinx.coroutines.core) }
         jvmTest.dependencies {
             implementation(kotlin("test-junit"))
             implementation(libs.kotlinx.coroutines.core)

@@ -48,9 +48,12 @@ services:
     restart: "no"
 
   api:
+    networks: [default, proxy]
     image: starmusic/server:${TAG:-dev}
     environment:
       ROLE: api
+      STAR_LEGACY_UPLOADS: "true"
+      STAR_TRUSTED_PROXIES: ${STAR_PROXY_IP:-172.30.248.2}
       STAR_PORT: "8081"
       DATABASE_URL: postgresql://${PG_USER:-starmusic}:${PG_PASSWORD}@postgres:5432/${PG_DB:-starmusic}
       # Config 默认用户是 postgres；必须显式给出，否则连不上 ${PG_USER} 角色
@@ -61,7 +64,7 @@ services:
       COS_REGION: ${COS_REGION:?}
       COS_SECRET_ID: ${COS_SECRET_ID:?}
       COS_SECRET_KEY: ${COS_SECRET_KEY:?}
-      # 取流票据的签名密钥，同时也是访问令牌的密钥来源；短于 32 字符会回退到开发默认值并告警
+      # 取流票据的签名密钥，同时也是访问令牌的密钥来源；生产环境不足 32 字符将拒绝启动
       PLAY_SIGN_SECRET: ${PLAY_SIGN_SECRET:?}
       # 首次启动创建管理员；已有管理员时忽略（绝不覆盖密码）
       ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
@@ -93,9 +96,13 @@ services:
     restart: unless-stopped
 
   data:
+    networks: [default, proxy]
     image: starmusic/server:${TAG:-dev}
     environment:
       ROLE: data
+      MEDIA_MAX_STREAMS: ${MEDIA_MAX_STREAMS:-160}
+      MEDIA_NODE_CAPACITY_BPS: ${MEDIA_NODE_CAPACITY_BPS:-200000000}
+      STAR_TRUSTED_PROXIES: ${STAR_PROXY_IP:-172.30.248.2}
       STAR_PORT: "8082"
       DATABASE_URL: postgresql://${PG_USER:-starmusic}:${PG_PASSWORD}@postgres:5432/${PG_DB:-starmusic}
       # Config 默认用户是 postgres；必须显式给出，否则连不上 ${PG_USER} 角色
@@ -146,6 +153,9 @@ services:
 
   caddy:
     image: caddy:2
+    networks:
+      proxy:
+        ipv4_address: ${STAR_PROXY_IP:-172.30.248.2}
     ports:
       - "80:80"
       - "443:443"
@@ -161,6 +171,13 @@ services:
       - api
       - data
     restart: unless-stopped
+
+# 只有 Caddy 的固定地址可信，数据库和 worker 仍在默认网络上。
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: ${STAR_PROXY_SUBNET:-172.30.248.0/29}
 
 volumes:
   pgdata:

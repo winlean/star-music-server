@@ -5,28 +5,32 @@ import com.zxhhyj.starmusic.auth.AuthResult
 import com.zxhhyj.starmusic.auth.AuthService
 import com.zxhhyj.starmusic.auth.CodePurpose
 import io.ktor.http.HttpStatusCode
-import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
-import io.ktor.server.application.install
-import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
-import kotlinx.serialization.json.Json
 
 /** 发码通道。测试里替换成「记下来」，生产里推给邮件服务。 */
 fun interface CodeSender {
     suspend fun send(email: String, purpose: CodePurpose, code: String)
 }
 
-/** 不投递，只丢掉。用于不需要邮件的环境。 */
-object NoopCodeSender : CodeSender {
-    override suspend fun send(email: String, purpose: CodePurpose, code: String) = Unit
+/** 未配置投递渠道时，在签发验证码之前拒绝请求。 */
+object DisabledCodeSender : CodeSender {
+    override suspend fun send(email: String, purpose: CodePurpose, code: String): Nothing = throw Limited(60, true)
+}
+
+internal suspend fun ApplicationCall.issueCode(
+    service: AuthService, sender: CodeSender, email: String, purpose: CodePurpose,
+) {
+    if (sender === DisabledCodeSender) throw Limited(60, true)
+    val code = service.requestCode(email, purpose) { guard?.reserve(it) }
+    sender.send(email.trim().lowercase(), purpose, code)
 }
 
 /** 本地开发：把验证码打到 stdout，方便直接 curl。生产禁用。 */
@@ -42,7 +46,7 @@ class ConsoleCodeSender(private val log: (String) -> Unit = ::println) : CodeSen
 fun Application.authModule(
     service: AuthService,
     runtime: String = "kotlin",
-    codeSender: CodeSender = NoopCodeSender,
+    codeSender: CodeSender = DisabledCodeSender,
 ) {
     installApiPlugins()
 
@@ -53,32 +57,39 @@ fun Application.authModule(
 
         route("/api/v1/auth") {
             post("/code") {
+                call.guard?.sensitive(call, "mail", 20, 3600)
                 val body = call.receive<CodeRequest>()
                 val purpose = parsePurpose(body.purpose)
-                val code = service.requestCode(body.email, purpose)
-                // 生产环境：这里只投递，不回传。测试里通过 codeSender 捕获。
-                codeSender.send(body.email.trim().lowercase(), purpose, code)
+                if (purpose == CodePurpose.REGISTER) call.guard?.registration()
+                call.issueCode(service, codeSender, body.email, purpose)
                 call.respond(HttpStatusCode.NoContent)
             }
 
             post("/register") {
+                call.guard?.registration()
+                call.guard?.sensitive(call, "register", 10, 3600)
                 val body = call.receive<RegisterRequest>()
-                val result = service.register(
-                    email = body.email,
-                    code = body.code,
-                    password = body.password,
-                    deviceId = body.deviceId,
-                )
+                val result = call.passwordWork {
+                    service.register(
+                        email = body.email,
+                        code = body.code,
+                        password = body.password,
+                        deviceId = body.deviceId,
+                    )
+                }
                 call.respond(result.toResponse())
             }
 
             post("/login") {
+                call.guard?.sensitive(call, "login", 10, 60)
                 val body = call.receive<LoginRequest>()
-                val result = service.login(
-                    email = body.email,
-                    password = body.password,
-                    deviceId = body.deviceId,
-                )
+                val result = call.passwordWork {
+                    service.login(
+                        email = body.email,
+                        password = body.password,
+                        deviceId = body.deviceId,
+                    )
+                }
                 call.respond(result.toResponse())
             }
 
@@ -95,7 +106,7 @@ fun Application.authModule(
 
             post("/reset") {
                 val body = call.receive<com.zxhhyj.music.protocol.auth.StarMusicResetPasswordRequest>()
-                service.resetPassword(body.email, body.code, body.password)
+                call.passwordWork { service.resetPassword(body.email, body.code, body.password) }
                 call.respond(HttpStatusCode.NoContent)
             }
         }
