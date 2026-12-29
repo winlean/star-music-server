@@ -5,7 +5,7 @@ Star Music 后端服务端，包含 Kotlin/Native 服务端模块、API、认证
 - 服务端模块通过 `com.zxhhyj:star-music-protocol` 等版本化制品消费 SDK。
 - 构建入口：`./gradlew :server-native:linkReleaseExecutableLinuxX64`
 - 管理后台位于 `admin/`，构建入口：`:admin:wasmJsBrowserDistribution`
-- 当前仓库已合并原 `star-music-admin`，服务端发布包会带上通过跨端测试的 Web 播放器。
+- 当前仓库已合并原 `star-music-admin`，服务端发布包包含指定版本的 Web 播放器。
 
 ## PostgreSQL 与 SDK 集成测试
 
@@ -32,7 +32,7 @@ SDK 测试还会检查上传票据重复使用、上传完成时切换账号、�
 
 ### Web 与 Android 模拟器联调服务
 
-客户端 CI 使用 `:server-native:runAndroidUiTestServer`。它通过 Ktor CIO 监听 `127.0.0.1:18081`，与 SDK 测试共用路由、仓储和内存对象存储。该入口仅存在于 JVM 测试类路径。请为每次启动创建独立的 `starmusic_ui_test` 空库，按上面的方法导入表结构，并将 `STAR_TEST_DATABASE_URL` 改为 `postgresql://127.0.0.1:端口/starmusic_ui_test`。
+客户端手动联调工作流使用 `:server-native:runAndroidUiTestServer`。它通过 Ktor CIO 监听 `127.0.0.1:18081`，与 SDK 测试共用路由、仓储和内存对象存储。该入口仅存在于 JVM 测试类路径。请为每次启动创建独立的 `starmusic_ui_test` 空库，按上面的方法导入表结构，并将 `STAR_TEST_DATABASE_URL` 改为 `postgresql://127.0.0.1:端口/starmusic_ui_test`。
 
 ```bash
 ./gradlew :server-native:runAndroidUiTestServer
@@ -43,6 +43,10 @@ SDK 测试还会检查上传票据重复使用、上传完成时切换账号、�
 服务就绪后 `GET /api/health` 返回成功。Playwright 以 `http://127.0.0.1:18081` 为页面来源加载本地 Web 构建，上传和取流只允许该浏览器来源。Android 使用 `adb reverse tcp:18081 tcp:18081` 连接同一服务。测试结束后停止进程并销毁该临时库。内存中的音频在进程退出后即丢弃。
 
 ### 后台浏览器回归
+
+在 GitHub Actions 中选择 [UI · Admin](.github/workflows/admin-ui.yml) 并点击 `Run workflow`。工作流会自行准备数据库、测试服务和浏览器，保留 `admin-browser-tests` 报告和截图 7 天。
+
+#### 本地复现
 
 为每轮测试创建新的 `starmusic_ui_test` 库，按上面的步骤导入表结构和设置连接变量。运行以下命令。后台和客户端的联调服务共用 18081 端口，一次启动一个。
 
@@ -59,12 +63,12 @@ npm ci --ignore-scripts
 npm test
 ```
 
-只有后台测试任务会创建临时管理员并挂载管理接口。Playwright 检查中文字体加载和登录标题的实际字形、中英文切换、登录、刷新恢复、按邮箱搜索及匹配人数、退出后刷新。CI 会保留 `admin-browser-tests` 报告和截图 7 天。测试结束后请停止测试服务并丢弃临时库。
+只有后台测试任务会创建临时管理员并挂载管理接口。Playwright 检查中文字体加载和登录标题的实际字形、中英文切换、登录、刷新恢复、按邮箱搜索及匹配人数、退出后刷新。测试结束后请停止测试服务并丢弃临时库。
 
 ### 跨端测试与发布
 
-[CI](.github/workflows/ci.yml) 调用客户端的 `cloud-sync.yml`，使用当前服务端提交启动 PostgreSQL、Ktor、Chromium 和 Android 15 模拟器。常规 CI 固定客户端提交，更新测试基线时同步检查 `uses` 和 `client_ref`。
+[CI](.github/workflows/ci.yml) 执行 JVM、PostgreSQL 和 SDK 测试，并构建 Linux 服务端和管理后台。推送、PR 和发布都不会启动浏览器或模拟器。需要跨端联调时，手动运行客户端的 [UI · Android and Web](https://github.com/winlean/star-music-client/actions/workflows/cloud-sync.yml)，将 `server_ref` 设为要验证的服务端分支、标签或提交号。
 
-[Release Server](.github/workflows/release.yml) 会重新执行 CI。手动发布时测试指定的 `client_ref`，标签发布时测试客户端 `main`。打包任务只在所有检查通过后运行，并按联调实际检出的提交号构建 Web 播放器。提交号缺失时停止发布。
+[Release Server](.github/workflows/release.yml) 会重新执行 CI，同时把客户端引用解析为固定提交号。手动发布使用指定的 `client_ref`，标签发布使用客户端 `main`。CI 通过且提交号有效时才按该提交构建 Web 播放器并打包。
 
 许可证见 [LICENSE](LICENSE)。
