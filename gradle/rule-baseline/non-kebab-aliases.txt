@@ -1,0 +1,7 @@
+androidApplication
+androidKotlinMultiplatformLibrary
+androidLibrary
+composeCompiler
+composeMultiplatform
+kotlinMultiplatform
+kotlinSerialization
