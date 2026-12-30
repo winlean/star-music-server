@@ -18,6 +18,7 @@ import com.zxhhyj.starmusic.library.Announcement
 import com.zxhhyj.starmusic.library.AnnouncementRepository
 import com.zxhhyj.starmusic.library.EmailTemplate
 import com.zxhhyj.starmusic.library.EmailTemplateRepository
+import com.zxhhyj.starmusic.maintenance.FreeInactiveCleanupService
 import com.zxhhyj.starmusic.maintenance.MaintenanceService
 import com.zxhhyj.starmusic.maintenance.ObjectGcRepository
 import com.zxhhyj.starmusic.maintenance.ReconcileService
@@ -500,6 +501,7 @@ class PgAdminOpsRunner(
     private val reconcile: ReconcileService,
     private val repository: AdminOpsRepository,
     private val gc: ObjectGcRepository,
+    private val freeInactive: FreeInactiveCleanupService? = null,
 ) : AdminOpsRunner {
 
     override suspend fun run(kind: String, adminId: String, now: Long): AdminOpsRun {
@@ -512,6 +514,8 @@ class PgAdminOpsRunner(
                 "purge-tracks" -> maintenance.purgeDeletedTracks(now).toString()
                 "purge-gc" -> maintenance.purgeOrphanObjects(gc).toString()
                 "reconcile" -> reconcile.reconcileAll().toString()
+                "free-inactive-cleanup" -> (freeInactive ?: error("free inactive cleanup requires COS and SES"))
+                    .sweep(now).toString()
                 else -> error("unknown ops kind: $kind")
             }
         } catch (e: CancellationException) {

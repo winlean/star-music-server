@@ -131,16 +131,6 @@ fun AuditScreen(api: AdminApi) {
                     scope.launch { load(true) }
                 },
             ) { Text(strings.resetAction, style = StarTheme.typography.caption) }
-            TextButton(enabled = !busy, onClick = { scope.launch { load(true) } }) {
-                Icon(
-                    imageVector = vectorResource(Res.drawable.ic_material_refresh),
-                    contentDescription = null,
-                    tint = StarTheme.colors.primary,
-                    modifier = Modifier.size(StarTheme.sizes.icon),
-                )
-                Spacer(Modifier.width(StarTheme.spacing.xs))
-                Text(strings.refreshAction, style = StarTheme.typography.caption)
-            }
             Button(
                 enabled = !busy,
                 onClick = {
@@ -156,8 +146,8 @@ fun AuditScreen(api: AdminApi) {
                                 to = currentTo(),
                             )
                         }.onSuccess {
-                            csv = it
-                            downloadTextFile("audit.csv", it)
+                            val downloaded = downloadTextFile("audit.csv", it)
+                            csv = if (downloaded) null else it
                         }.onFailure { error = it.message ?: strings.loadFailed }
                         busy = false
                     }

@@ -625,7 +625,7 @@ class AdminService(
         if (subject.isBlank() || subject.length > MAX_TEMPLATE_SUBJECT) throw AdminError.InvalidArgument
         if (textBody.isBlank() || textBody.length > MAX_TEMPLATE_BODY) throw AdminError.InvalidArgument
         if (htmlBody.isBlank() || htmlBody.length > MAX_TEMPLATE_BODY) throw AdminError.InvalidArgument
-        if (!textBody.contains("{code}") || !htmlBody.contains("{code}")) {
+        if (code in CODE_TEMPLATE_CODES && (!textBody.contains("{code}") || !htmlBody.contains("{code}"))) {
             throw AdminError.InvalidArgument
         }
         val template = EmailTemplate(code, subject.trim(), textBody, htmlBody, now)
@@ -673,9 +673,10 @@ class AdminService(
         const val MAX_TEMPLATE_SUBJECT = 200
         const val MAX_TEMPLATE_BODY = 50_000
         private val CODE_PATTERN = Regex("[a-z0-9][a-z0-9_-]{0,31}")
+        private val CODE_TEMPLATE_CODES = setOf("register", "login", "reset", "bind")
         private val STATUSES = setOf("active", "disabled")
 
-        /** 未在后台配置过时展示的内置邮件模板；{code} 为验证码占位符。 */
+        /** 未在后台配置过时展示的内置邮件模板；验证码模板用 {code}，免费存储提醒用 {days}/{tracks}/{size}。 */
         val DEFAULT_EMAIL_TEMPLATES: List<EmailTemplate> = listOf(
             EmailTemplate(
                 code = "register",
@@ -711,6 +712,32 @@ class AdminService(
                 htmlBody = "<div style=\"font-family:sans-serif;line-height:1.6\"><p>你的 Star Music 绑定邮箱验证码是：</p>" +
                     "<p style=\"font-size:28px;letter-spacing:6px;font-weight:600\">{code}</p>" +
                     "<p>10 分钟内有效。如果不是你本人操作，请忽略这封邮件。</p></div>",
+                updatedAt = 0L,
+            ),
+            EmailTemplate(
+                code = "free_inactive_30d",
+                subject = "Star Music 免费云端存储保留提醒（剩余 {days} 天）",
+                textBody = "你好，\n\n你的 Star Music 免费账号已超过 150 天未登录或播放（当前云端存有 {tracks} 首歌曲，占用 {size}）。\n\n" +
+                    "按照免费版存储规则，若连续 180 天未活跃，系统将在 {days} 天后自动释放云端音频文件（你的账号和歌单记录会继续保留）。\n\n" +
+                    "只需登录任意客户端或播放一首歌曲，即可立即重置计时并完整保留曲库；升级会员后有效期内不受此限制。",
+                htmlBody = "<div style=\"font-family:sans-serif;line-height:1.7;color:#222\">" +
+                    "<p>你好，</p>" +
+                    "<p>你的 Star Music 免费账号已超过 <strong>150 天</strong>未登录或播放（当前云端存有 <strong>{tracks}</strong> 首歌曲，占用 <strong>{size}</strong>）。</p>" +
+                    "<p>按照免费版存储规则，若连续 180 天未活跃，系统将在 <strong>{days} 天</strong>后自动释放云端音频文件（你的账号和歌单记录会继续保留）。</p>" +
+                    "<p>只需登录任意客户端或播放一首歌曲，即可立即重置计时并完整保留曲库；升级会员后有效期内不受此限制。</p></div>",
+                updatedAt = 0L,
+            ),
+            EmailTemplate(
+                code = "free_inactive_7d",
+                subject = "【最终提醒】Star Music 免费云端存储将在 {days} 天后释放",
+                textBody = "你好，\n\n这是最终提醒：你的 Star Music 免费账号已接近 180 天未活跃（当前云端存有 {tracks} 首歌曲，占用 {size}）。\n\n" +
+                    "如未在未来 {days} 天内登录任意客户端，系统将自动释放云端音频文件（账号本身及歌单名称/曲目名称记录会保留）。\n\n" +
+                    "现在登录一次即可立即保留全部云端音频文件。",
+                htmlBody = "<div style=\"font-family:sans-serif;line-height:1.7;color:#222\">" +
+                    "<p>你好，</p>" +
+                    "<p><strong>这是最终提醒</strong>：你的 Star Music 免费账号已接近 <strong>180 天</strong>未活跃（当前云端存有 <strong>{tracks}</strong> 首歌曲，占用 <strong>{size}</strong>）。</p>" +
+                    "<p>如未在未来 <strong>{days} 天</strong>内登录任意客户端，系统将自动释放云端音频文件（账号本身及歌单记录会保留）。</p>" +
+                    "<p>现在登录一次即可立即保留全部云端音频文件。</p></div>",
                 updatedAt = 0L,
             ),
         )

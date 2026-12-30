@@ -130,6 +130,7 @@ private fun AdminSession(
     AdminShell(
         screen = effectiveScreen,
         screens = visibleScreens,
+        accountSelected = showAccount,
         onScreenChange = { selected ->
             if (selected in visibleScreens) {
                 screen = selected
@@ -156,12 +157,10 @@ private fun AdminSession(
         } else {
             when (effectiveScreen) {
                 AdminScreen.Overview -> OverviewScreen(current)
-                AdminScreen.Security -> SecurityScreen(current)
                 AdminScreen.Users -> UsersScreen(current)
                 AdminScreen.Plans -> PlansScreen(current)
                 AdminScreen.Content -> ContentScreen(current)
-                AdminScreen.Announcements -> AnnouncementsScreen(current)
-                AdminScreen.Audit -> AuditScreen(current)
+                AdminScreen.Security -> SecurityScreen(current)
                 AdminScreen.Admins -> AdminsScreen(current)
             }
         }

@@ -23,20 +23,19 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.zxhhyj.starmusic.admin.resources.Res
-import com.zxhhyj.starmusic.admin.resources.ic_security
 import com.zxhhyj.starmusic.admin.resources.ic_material_format_list_bulleted
 import com.zxhhyj.starmusic.admin.resources.ic_material_label
 import com.zxhhyj.starmusic.admin.resources.ic_material_person
 import com.zxhhyj.starmusic.admin.resources.ic_material_search
 import com.zxhhyj.starmusic.admin.resources.ic_material_translate
+import com.zxhhyj.starmusic.admin.resources.ic_security
 import com.zxhhyj.ui.basic.AppCenterTopBar
 import com.zxhhyj.ui.basic.HorizontalNavigationBar
 import com.zxhhyj.ui.basic.Icon
+import com.zxhhyj.ui.basic.LocalStarTopBarScrollBehavior
 import com.zxhhyj.ui.basic.NavigationItem
 import com.zxhhyj.ui.basic.Text
-import com.zxhhyj.ui.basic.LocalStarTopBarScrollBehavior
 import com.zxhhyj.ui.basic.TextButton
 import com.zxhhyj.ui.basic.rememberStarTopBarScrollBehavior
 import com.zxhhyj.ui.theme.LocalAppWindowSize
@@ -44,51 +43,46 @@ import com.zxhhyj.ui.theme.LocalContentColor
 import com.zxhhyj.ui.theme.StarTheme
 import org.jetbrains.compose.resources.vectorResource
 
-/** 后台页面；顺序即侧栏与底部导航的顺序。 / The console pages, in navigation order. */
+/**
+ * 精简后的 6 个一级页面：
+ * - 公告与邮件模板收口进「内容」子标签
+ * - 审计日志收口进「安全中心」子标签
+ * 窄屏底部导航不再拥挤，信息层次更清晰。
+ */
 enum class AdminScreen {
     Overview,
-    Security,
     Users,
     Plans,
     Content,
-    Announcements,
-    Audit,
+    Security,
     Admins,
 }
 
 @Composable
 internal fun AdminScreen.label(strings: AdminStrings): String = when (this) {
     AdminScreen.Overview -> strings.navOverview
-    AdminScreen.Security -> strings.navSecurity
     AdminScreen.Users -> strings.navUsers
     AdminScreen.Plans -> strings.navPlans
     AdminScreen.Content -> strings.navContent
-    AdminScreen.Announcements -> strings.navAnnouncements
-    AdminScreen.Audit -> strings.navAudit
+    AdminScreen.Security -> strings.navSecurity
     AdminScreen.Admins -> strings.navAdmins
 }
 
 @Composable
 internal fun AdminScreen.icon(): ImageVector = when (this) {
-    AdminScreen.Security -> vectorResource(Res.drawable.ic_security)
     AdminScreen.Overview -> vectorResource(Res.drawable.ic_material_format_list_bulleted)
     AdminScreen.Users -> vectorResource(Res.drawable.ic_material_person)
     AdminScreen.Plans -> vectorResource(Res.drawable.ic_material_label)
     AdminScreen.Content -> vectorResource(Res.drawable.ic_material_search)
-    AdminScreen.Announcements -> vectorResource(Res.drawable.ic_material_label)
-    AdminScreen.Audit -> vectorResource(Res.drawable.ic_material_format_list_bulleted)
+    AdminScreen.Security -> vectorResource(Res.drawable.ic_security)
     AdminScreen.Admins -> vectorResource(Res.drawable.ic_material_person)
 }
 
-/**
- * 后台外壳：宽屏用常驻侧栏，窄屏收起侧栏、把同一组入口放到标题栏下方与底部导航。
- *
- * [screens] 由调用方按角色过滤（viewer/admin 看不到"管理员"）。
- */
 @Composable
 fun AdminShell(
     screen: AdminScreen,
     screens: List<AdminScreen>,
+    accountSelected: Boolean = false,
     onScreenChange: (AdminScreen) -> Unit,
     email: String,
     role: String,
@@ -98,13 +92,12 @@ fun AdminShell(
     onSignOut: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    // 固定标题栏也要有稳定的高度状态，否则每次重组都会新建一份（`compositionLocalOf` 的默认值不缓存）。
-    // A fixed bar still needs a stable height state: the composition-local default is not cached.
     val topBarScrollBehavior = rememberStarTopBarScrollBehavior()
     CompositionLocalProvider(LocalStarTopBarScrollBehavior provides topBarScrollBehavior) {
         AdminShellLayout(
             screen = screen,
             screens = screens,
+            accountSelected = accountSelected,
             onScreenChange = onScreenChange,
             email = email,
             role = role,
@@ -121,6 +114,7 @@ fun AdminShell(
 private fun AdminShellLayout(
     screen: AdminScreen,
     screens: List<AdminScreen>,
+    accountSelected: Boolean,
     onScreenChange: (AdminScreen) -> Unit,
     email: String,
     role: String,
@@ -131,10 +125,11 @@ private fun AdminShellLayout(
     content: @Composable () -> Unit,
 ) {
     val strings = LocalAdminStrings.current
+    val currentTitle = if (accountSelected) strings.accountTitle else screen.label(strings)
     if (LocalAppWindowSize.current.isCompact) {
         Column(Modifier.fillMaxSize()) {
             AppCenterTopBar(
-                title = { Text(screen.label(strings)) },
+                title = { Text(currentTitle) },
                 trailingActions = {
                     TextButton(onClick = onAccount) {
                         Text(strings.accountAction, style = StarTheme.typography.caption)
@@ -149,7 +144,7 @@ private fun AdminShellLayout(
             HorizontalNavigationBar {
                 screens.forEach { entry ->
                     NavigationItem(
-                        selected = entry == screen,
+                        selected = !accountSelected && entry == screen,
                         onClick = { onScreenChange(entry) },
                         icon = {
                             Icon(
@@ -169,6 +164,7 @@ private fun AdminShellLayout(
             AdminSidebar(
                 screen = screen,
                 screens = screens,
+                accountSelected = accountSelected,
                 onScreenChange = onScreenChange,
                 email = email,
                 role = role,
@@ -178,7 +174,7 @@ private fun AdminShellLayout(
                 onSignOut = onSignOut,
             )
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                AppCenterTopBar(title = { Text(screen.label(strings)) })
+                AppCenterTopBar(title = { Text(currentTitle) })
                 Box(Modifier.weight(1f)) { content() }
             }
         }
@@ -189,6 +185,7 @@ private fun AdminShellLayout(
 private fun AdminSidebar(
     screen: AdminScreen,
     screens: List<AdminScreen>,
+    accountSelected: Boolean,
     onScreenChange: (AdminScreen) -> Unit,
     email: String,
     role: String,
@@ -225,7 +222,7 @@ private fun AdminSidebar(
         ) {
             screens.forEach { entry ->
                 SidebarItem(
-                    selected = entry == screen,
+                    selected = !accountSelected && entry == screen,
                     icon = entry.icon(),
                     label = entry.label(strings),
                     onClick = { onScreenChange(entry) },
@@ -240,7 +237,7 @@ private fun AdminSidebar(
             verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.xxs),
         ) {
             Text(
-                text = email,
+                text = "$email · ${roleLabel(role)}",
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = StarTheme.spacing.md, vertical = StarTheme.spacing.sm),
@@ -249,17 +246,7 @@ private fun AdminSidebar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = roleLabel(role),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = StarTheme.spacing.md),
-                style = StarTheme.typography.micro,
-                color = StarTheme.colors.outline,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            SidebarAction(strings.accountTitle, onAccount)
+            SidebarAction(strings.accountTitle, onAccount, selected = accountSelected)
             LanguageRow(language, onLanguageChange)
             SidebarAction(strings.signOut, onSignOut)
         }
@@ -322,6 +309,7 @@ private fun LanguageRow(language: AdminLanguage, onLanguageChange: (AdminLanguag
 private fun SidebarAction(
     label: String,
     onClick: () -> Unit,
+    selected: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -329,17 +317,19 @@ private fun SidebarAction(
             .fillMaxWidth()
             .height(StarTheme.sizes.sidebarItemHeight)
             .clip(StarTheme.shapes.navigationItem)
-            .selectable(selected = false, role = Role.Button, onClick = onClick)
+            .background(if (selected) StarTheme.colors.selectedContainer else StarTheme.colors.surface)
+            .selectable(selected = selected, role = Role.Button, onClick = onClick)
             .padding(horizontal = StarTheme.spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 固定留出图标位，带图标和不带图标的动作文字才能对齐。
         Box(Modifier.size(StarTheme.sizes.navigationIcon)) { leading?.invoke() }
         Spacer(Modifier.width(StarTheme.spacing.md))
         Text(
             text = label,
-            color = StarTheme.colors.onSurface,
-            style = StarTheme.typography.bodySmall,
+            color = if (selected) StarTheme.colors.primary else StarTheme.colors.onSurface,
+            style = StarTheme.typography.bodySmall.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

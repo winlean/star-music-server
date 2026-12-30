@@ -61,9 +61,14 @@ import com.zxhhyj.music.protocol.admin.AnnouncementDto
 import com.zxhhyj.music.protocol.admin.AnnouncementListResponse
 import com.zxhhyj.music.protocol.StarMusicApiPaths
 import com.zxhhyj.starmusic.auth.AdminAuthService
+import com.zxhhyj.starmusic.auth.AdminPasskeyRecord
+import com.zxhhyj.starmusic.auth.AdminPasskeyRepository
 import com.zxhhyj.starmusic.auth.AdminPrincipal
+import com.zxhhyj.starmusic.auth.AdminWebAuthnChallenge
 import com.zxhhyj.starmusic.auth.AuthError
 import com.zxhhyj.starmusic.auth.AuthService
+import com.zxhhyj.starmusic.auth.Base64Url
+import com.zxhhyj.starmusic.auth.SecureRandomSource
 import com.zxhhyj.starmusic.security.SECURITY_PATH
 import com.zxhhyj.starmusic.security.SecurityPolicy
 import com.zxhhyj.starmusic.auth.CodePurpose
@@ -116,6 +121,8 @@ fun Application.adminModule(
     dayOf: (Long) -> String = { "1970-01-01" },
     /** 只有对象存储配置齐全时才注入；为 null 时手动运维接口返回 503。 */
     opsRunner: AdminOpsRunner? = null,
+    /** 管理员 Passkey / WebAuthn 仓储；为 null 时相关接口返回 503。 */
+    passkeys: AdminPasskeyRepository? = null,
 ) {
     installApiPlugins()
 
@@ -191,6 +198,228 @@ fun Application.adminModule(
             val principal = call.requireAdmin(adminAuth, nowMillis())
             adminAuth.logout(principal.id)
             service.recordAudit(principal.id, AdminService.ACTION_ADMIN_LOGOUT, principal.email, null, nowMillis())
+            call.respond(HttpStatusCode.NoContent)
+        }
+
+        // ---- Passkey / WebAuthn 登录与绑定 ----
+        post("/api/v1/admin/auth/passkeys/login/options") {
+            call.guard?.sensitive(call, "admin-passkey-opt", 20, 60)
+            val repo = passkeys ?: run {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("passkey_unavailable"))
+                return@post
+            }
+            val (rpId, _) = AdminWebAuthnVerifier.resolveRpAndOrigin(
+                call.request.headers["Origin"],
+                call.request.headers["X-Forwarded-Host"] ?: call.request.headers["Host"],
+            ) ?: throw AdminError.InvalidArgument
+            val body = try {
+                call.receive<AdminPasskeyLoginOptionsRequest>()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                AdminPasskeyLoginOptionsRequest()
+            }
+            val now = nowMillis()
+            repo.purgeExpiredChallenges(now)
+            val allowIds = body.email?.trim()?.takeIf { it.isNotEmpty() }?.let { email ->
+                adminAuth.findActiveAdminIdByEmail(email)?.let { uid ->
+                    repo.listByAdmin(uid).map { it.credentialId }
+                }
+            }.orEmpty()
+            val challenge = Base64Url.encode(SecureRandomSource.bytes(32))
+            repo.saveChallenge(
+                AdminWebAuthnChallenge(
+                    challenge = challenge,
+                    purpose = AdminWebAuthnChallenge.PURPOSE_LOGIN,
+                    adminId = null,
+                    expiresAt = now + PASSKEY_CHALLENGE_TTL_MILLIS,
+                    createdAt = now,
+                ),
+            )
+            call.respond(
+                AdminPasskeyLoginOptionsResponse(
+                    challenge = challenge,
+                    rpId = rpId,
+                    allowCredentialIds = allowIds,
+                ),
+            )
+        }
+
+        post("/api/v1/admin/auth/passkeys/login/verify") {
+            call.guard?.sensitive(call, "admin-login", 10, 60)
+            val repo = passkeys ?: run {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("passkey_unavailable"))
+                return@post
+            }
+            val (rpId, origin) = AdminWebAuthnVerifier.resolveRpAndOrigin(
+                call.request.headers["Origin"],
+                call.request.headers["X-Forwarded-Host"] ?: call.request.headers["Host"],
+            ) ?: throw AdminError.InvalidArgument
+            val body = call.receive<AdminPasskeyLoginVerifyRequest>()
+            val now = nowMillis()
+            val consumed = repo.consumeChallenge(body.challenge, AdminWebAuthnChallenge.PURPOSE_LOGIN, now)
+                ?: throw AuthError.InvalidSession
+            val stored = repo.findByCredentialId(body.credentialId) ?: throw AuthError.WrongPassword
+            val verified = try {
+                AdminWebAuthnVerifier.verifyAssertion(
+                    expectedChallenge = consumed.challenge,
+                    expectedOrigin = origin,
+                    expectedRpId = rpId,
+                    storedPublicKeyB64 = stored.publicKey,
+                    storedSignCount = stored.signCount,
+                    clientDataJsonB64 = body.clientDataJSON,
+                    authenticatorDataB64 = body.authenticatorData,
+                    signatureB64 = body.signature,
+                )
+            } catch (_: IllegalArgumentException) {
+                try {
+                    service.recordAudit(
+                        adminId = "passkey:${stored.adminId}",
+                        action = AdminService.ACTION_ADMIN_LOGIN_FAILED,
+                        target = stored.adminId,
+                        detail = "passkey_verify_failed",
+                        now = now,
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                }
+                throw AuthError.WrongPassword
+            }
+            val session = adminAuth.loginVerifiedAdmin(stored.adminId, now)
+            repo.updateUsage(stored.credentialId, verified.newSignCount, now)
+            try {
+                service.recordAudit(
+                    session.adminId,
+                    AdminService.ACTION_ADMIN_LOGIN,
+                    session.email,
+                    "role=${session.role} method=passkey label=${stored.label}",
+                    now,
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+            }
+            call.respond(
+                AdminLoginResponse(
+                    adminId = session.adminId,
+                    email = session.email,
+                    accessToken = session.accessToken,
+                    expiresAt = session.expiresAt,
+                    role = session.role,
+                    totpEnabled = session.totpEnabled,
+                ),
+            )
+        }
+
+        get("/api/v1/admin/auth/passkeys") {
+            val principal = call.requireAdmin(adminAuth, nowMillis())
+            val repo = passkeys ?: run {
+                call.respond(AdminPasskeysResponse(emptyList()))
+                return@get
+            }
+            val rows = repo.listByAdmin(principal.id).map {
+                AdminPasskeyDto(
+                    credentialId = it.credentialId,
+                    label = it.label,
+                    createdAt = it.createdAt,
+                    lastUsedAt = it.lastUsedAt,
+                )
+            }
+            call.respond(AdminPasskeysResponse(rows))
+        }
+
+        post("/api/v1/admin/auth/passkeys/register/options") {
+            val principal = call.requireAdmin(adminAuth, nowMillis())
+            val repo = passkeys ?: run {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("passkey_unavailable"))
+                return@post
+            }
+            val (rpId, _) = AdminWebAuthnVerifier.resolveRpAndOrigin(
+                call.request.headers["Origin"],
+                call.request.headers["X-Forwarded-Host"] ?: call.request.headers["Host"],
+            ) ?: throw AdminError.InvalidArgument
+            val now = nowMillis()
+            repo.purgeExpiredChallenges(now)
+            val challenge = Base64Url.encode(SecureRandomSource.bytes(32))
+            repo.saveChallenge(
+                AdminWebAuthnChallenge(
+                    challenge = challenge,
+                    purpose = AdminWebAuthnChallenge.PURPOSE_REGISTER,
+                    adminId = principal.id,
+                    expiresAt = now + PASSKEY_CHALLENGE_TTL_MILLIS,
+                    createdAt = now,
+                ),
+            )
+            call.respond(
+                AdminPasskeyRegisterOptionsResponse(
+                    challenge = challenge,
+                    rpId = rpId,
+                    rpName = "Star Music Admin",
+                    userId = Base64Url.encode(principal.id.encodeToByteArray()),
+                    userEmail = principal.email,
+                    excludeCredentialIds = repo.listByAdmin(principal.id).map { it.credentialId },
+                ),
+            )
+        }
+
+        post("/api/v1/admin/auth/passkeys/register/verify") {
+            val principal = call.requireAdmin(adminAuth, nowMillis())
+            val repo = passkeys ?: run {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("passkey_unavailable"))
+                return@post
+            }
+            val (rpId, origin) = AdminWebAuthnVerifier.resolveRpAndOrigin(
+                call.request.headers["Origin"],
+                call.request.headers["X-Forwarded-Host"] ?: call.request.headers["Host"],
+            ) ?: throw AdminError.InvalidArgument
+            val body = call.receive<AdminPasskeyRegisterVerifyRequest>()
+            val now = nowMillis()
+            val consumed = repo.consumeChallenge(body.challenge, AdminWebAuthnChallenge.PURPOSE_REGISTER, now)
+            if (consumed == null || consumed.adminId != principal.id) throw AdminError.InvalidArgument
+            val verified = try {
+                AdminWebAuthnVerifier.verifyRegistration(
+                    expectedChallenge = consumed.challenge,
+                    expectedOrigin = origin,
+                    expectedRpId = rpId,
+                    credentialId = body.credentialId,
+                    clientDataJsonB64 = body.clientDataJSON,
+                    attestationObjectB64 = body.attestationObject,
+                )
+            } catch (_: IllegalArgumentException) {
+                throw AdminError.InvalidArgument
+            }
+            val label = body.label?.trim()?.take(60).orEmpty().ifBlank { "Passkey" }
+            val record = AdminPasskeyRecord(
+                credentialId = verified.credentialId,
+                adminId = principal.id,
+                label = label,
+                publicKey = verified.publicKeyBase64Url,
+                signCount = verified.signCount,
+                transports = body.transports.take(8).joinToString(","),
+                createdAt = now,
+            )
+            if (!repo.insert(record)) throw AdminError.InvalidArgument
+            service.recordAudit(principal.id, "admin.passkey.add", principal.email, "label=$label", now)
+            call.respond(
+                AdminPasskeyDto(
+                    credentialId = record.credentialId,
+                    label = record.label,
+                    createdAt = record.createdAt,
+                    lastUsedAt = null,
+                ),
+            )
+        }
+
+        delete("/api/v1/admin/auth/passkeys/{credentialId}") {
+            val principal = call.requireAdmin(adminAuth, nowMillis())
+            val repo = passkeys ?: run {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("passkey_unavailable"))
+                return@delete
+            }
+            val credId = call.parameters["credentialId"] ?: throw AdminError.InvalidArgument
+            if (!repo.delete(principal.id, credId)) throw AdminError.InvalidArgument
+            service.recordAudit(principal.id, "admin.passkey.delete", principal.email, credId.take(24), nowMillis())
             call.respond(HttpStatusCode.NoContent)
         }
 
@@ -623,7 +852,9 @@ fun Application.adminModule(
         post(AdminApiPaths.OPS_RUN) {
             val principal = call.requireAdmin(adminAuth, nowMillis(), write = true)
             val body = call.receive<AdminOpsRunRequest>()
-            if (body.kind !in AdminOpsKinds.ALL) throw AdminError.InvalidArgument
+            if (body.kind !in AdminOpsKinds.ALL && body.kind != "free-inactive-cleanup") {
+                throw AdminError.InvalidArgument
+            }
             val runner = opsRunner ?: run {
                 call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("object storage is not configured"))
                 return@post

@@ -146,6 +146,59 @@ class AdminApi(baseUrl: String, initialToken: String? = null, initialExpiresAt: 
         return body
     }
 
+    suspend fun passkeyLogin(emailHint: String? = null): AdminLoginResponse {
+        val optRes = client.post("$root/api/v1/admin/auth/passkeys/login/options") {
+            contentType(ContentType.Application.Json)
+            setBody(AdminPasskeyLoginOptionsRequest(email = emailHint?.trim()?.takeIf { it.isNotEmpty() }))
+        }
+        val options = optRes.decode<AdminPasskeyLoginOptionsResponse>(handleUnauthorized = false)
+        val assertion = WebAuthnBrowser.get(options)
+        val verifyRes = client.post("$root/api/v1/admin/auth/passkeys/login/verify") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                AdminPasskeyLoginVerifyRequest(
+                    challenge = options.challenge,
+                    credentialId = assertion.credentialId,
+                    clientDataJSON = assertion.clientDataJSON,
+                    authenticatorData = assertion.authenticatorData,
+                    signature = assertion.signature,
+                ),
+            )
+        }
+        val body = verifyRes.decode<AdminLoginResponse>(handleUnauthorized = false)
+        token = body.accessToken
+        this.email = body.email
+        role = body.role
+        totpEnabled = body.totpEnabled
+        expiresAt = body.expiresAt
+        persist()
+        return body
+    }
+
+    suspend fun passkeys(): AdminPasskeysResponse = getJson("/api/v1/admin/auth/passkeys")
+
+    suspend fun registerPasskey(label: String): AdminPasskeyDto {
+        val options = postEmpty<AdminPasskeyRegisterOptionsResponse>(
+            "/api/v1/admin/auth/passkeys/register/options",
+        )
+        val attestation = WebAuthnBrowser.create(options)
+        return postJson(
+            "/api/v1/admin/auth/passkeys/register/verify",
+            AdminPasskeyRegisterVerifyRequest(
+                challenge = options.challenge,
+                label = label.trim().takeIf { it.isNotEmpty() },
+                credentialId = attestation.credentialId,
+                clientDataJSON = attestation.clientDataJSON,
+                attestationObject = attestation.attestationObject,
+                transports = attestation.transports,
+            ),
+        )
+    }
+
+    suspend fun deletePasskey(credentialId: String) {
+        deleteUnit("/api/v1/admin/auth/passkeys/$credentialId")
+    }
+
     suspend fun me(): AdminMeResponse {
         val body = getJson<AdminMeResponse>(AdminApiPaths.ME)
         email = body.email

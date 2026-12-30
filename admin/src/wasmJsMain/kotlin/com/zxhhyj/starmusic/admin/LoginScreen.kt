@@ -1,7 +1,5 @@
 package com.zxhhyj.starmusic.admin
 
-import kotlin.coroutines.cancellation.CancellationException
-
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,11 +28,16 @@ import com.zxhhyj.ui.basic.CircularProgressIndicator
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.basic.TextButton
+import com.zxhhyj.ui.basic.item.ItemDivider
 import com.zxhhyj.ui.theme.StarTheme
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.vectorResource
+import kotlin.coroutines.cancellation.CancellationException
 
-/** 登录页：品牌标题 + 一张卡片，卡片里是三个字段和登录按钮。 */
+/**
+ * 登录页：优先展示 Passkey 一键登录，下方保留精简的邮箱/密码表单，
+ * TOTP 与自定义 API 地址折叠进“高级选项”，避免首屏塞满 4 个输入框。
+ */
 @Composable
 fun LoginScreen(
     language: AdminLanguage,
@@ -42,10 +45,12 @@ fun LoginScreen(
     onLoggedIn: (AdminApi) -> Unit,
 ) {
     val strings = LocalAdminStrings.current
+    val passkeyAvailable = remember { isPasskeySupported() }
     var baseUrl by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var totpCode by remember { mutableStateOf("") }
+    var showAdvanced by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -102,19 +107,58 @@ fun LoginScreen(
                         color = StarTheme.colors.onSurfaceVariant,
                     )
 
+                    if (passkeyAvailable) {
+                        Button(
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                busy = true
+                                error = null
+                                scope.launch {
+                                    try {
+                                        val api = AdminApi(baseUrl.ifBlank { "" })
+                                        api.passkeyLogin(email.trim().takeIf { it.isNotEmpty() })
+                                        onLoggedIn(api)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        error = when {
+                                            e is AdminApiException && e.status == 403 -> strings.loginDisabled
+                                            e is AdminApiException && e.status == 429 -> strings.loginTooManyAttempts
+                                            else -> e.message ?: strings.loginFailed
+                                        }
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            },
+                        ) {
+                            Text(strings.passkeyLoginAction, style = StarTheme.typography.caption)
+                        }
+                        ItemDivider()
+                        Text(
+                            text = strings.loginPasswordToggle,
+                            style = StarTheme.typography.micro,
+                            color = StarTheme.colors.onSurfaceVariant,
+                        )
+                    }
+
                     LabeledField(strings.emailLabel, email, { email = it })
                     LabeledField(strings.passwordLabel, password, { password = it }, isSecret = true)
-                    LabeledField(
-                        label = strings.totpLabel,
-                        value = totpCode,
-                        onValueChange = { totpCode = it.filter { c -> c.isDigit() } },
-                    )
-                    LabeledField(
-                        label = strings.apiBaseLabel,
-                        value = baseUrl,
-                        onValueChange = { baseUrl = it },
-                        hint = AdminApi.LOCAL_BASE_URL,
-                    )
+
+                    if (showAdvanced) {
+                        LabeledField(
+                            label = strings.totpLabel,
+                            value = totpCode,
+                            onValueChange = { totpCode = it.filter { c -> c.isDigit() } },
+                        )
+                        LabeledField(
+                            label = strings.apiBaseLabel,
+                            value = baseUrl,
+                            onValueChange = { baseUrl = it },
+                            hint = AdminApi.LOCAL_BASE_URL,
+                        )
+                    }
 
                     error?.let {
                         Text(
@@ -125,7 +169,8 @@ fun LoginScreen(
                     }
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Button(
@@ -143,7 +188,10 @@ fun LoginScreen(
                                     } catch (e: Exception) {
                                         error = when {
                                             e is AdminApiException && e.status == 401 &&
-                                                e.message.contains("totp", ignoreCase = true) -> strings.loginTotpInvalid
+                                                e.message.contains("totp", ignoreCase = true) -> {
+                                                showAdvanced = true
+                                                strings.loginTotpInvalid
+                                            }
                                             e is AdminApiException && e.status == 401 -> strings.loginWrongCredentials
                                             e is AdminApiException && e.status == 403 -> strings.loginDisabled
                                             e is AdminApiException && e.status == 429 -> strings.loginTooManyAttempts
@@ -155,7 +203,14 @@ fun LoginScreen(
                                 }
                             },
                         ) { Text(strings.loginAction, style = StarTheme.typography.caption) }
-                        if (busy) CircularProgressIndicator(Modifier.size(24.dp))
+                        if (busy) CircularProgressIndicator(Modifier.size(20.dp))
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { showAdvanced = !showAdvanced }) {
+                            Text(
+                                text = if (showAdvanced) strings.collapseAction else strings.loginAdvancedToggle,
+                                style = StarTheme.typography.micro,
+                            )
+                        }
                     }
                 }
             }

@@ -35,6 +35,7 @@ import com.zxhhyj.starmusic.library.OrderService
 import com.zxhhyj.starmusic.library.TransferService
 import com.zxhhyj.starmusic.library.mediaNode
 import com.zxhhyj.starmusic.library.toEntitlementPlan
+import com.zxhhyj.starmusic.maintenance.FreeInactiveCleanupService
 import com.zxhhyj.starmusic.maintenance.LoggingObjectLister
 import com.zxhhyj.starmusic.maintenance.LoggingObjectStorage
 import com.zxhhyj.starmusic.maintenance.MaintenanceService
@@ -43,6 +44,7 @@ import com.zxhhyj.starmusic.maintenance.ObjectStorage
 import com.zxhhyj.starmusic.maintenance.ReconcileService
 import com.zxhhyj.starmusic.notify.TencentSesCodeSender
 import com.zxhhyj.starmusic.notify.TencentSesConfig
+import com.zxhhyj.starmusic.notify.TencentSesEmailClient
 import com.zxhhyj.starmusic.notify.CodeEmailTemplate
 import com.zxhhyj.starmusic.storage.CosConfig
 import com.zxhhyj.starmusic.storage.CosObjectLister
@@ -238,11 +240,13 @@ private fun runApi(config: ServerConfig, db: ServerDatabase) {
             repository = PgMaintenanceRepository(db.storm),
             lister = objectListerOf(config),
         )
+        val freeInactive = freeInactiveCleanupOf(config, db, CosObjectStorage(cosConfig), emailTemplateRepository)
         PgAdminOpsRunner(
             maintenance = maintenance,
             reconcile = reconcile,
             repository = adminOpsRepository,
             gc = PgObjectGcRepository(db.storm),
+            freeInactive = freeInactive,
         )
     } else null
 
@@ -335,6 +339,7 @@ private fun runApi(config: ServerConfig, db: ServerDatabase) {
             newId = { "ann_" + Base64Url.encode(SecureRandomSource.bytes(12)) },
             dayOf = { millis -> isoDateOf(millis) },
             opsRunner = adminOpsRunner,
+            passkeys = PgAdminPasskeyRepository(db.storm, db.postgres),
         )
         announcementModule(
             service = adminService,
@@ -431,6 +436,35 @@ private fun objectListerOf(config: ServerConfig): ObjectLister {
     }
 }
 
+private fun sesConfigOf(config: ServerConfig): TencentSesConfig? {
+    val id = config.sesSecretId
+    val key = config.sesSecretKey
+    val from = config.sesFromAddress
+    if (id.isNullOrBlank() || key.isNullOrBlank() || from.isNullOrBlank()) return null
+    return TencentSesConfig(
+        secretId = id,
+        secretKey = key,
+        fromAddress = from,
+        fromAlias = config.sesFromAlias,
+        region = config.sesRegion,
+    )
+}
+
+private fun freeInactiveCleanupOf(
+    config: ServerConfig,
+    db: ServerDatabase,
+    storage: ObjectStorage,
+    templates: PgEmailTemplateRepository,
+): FreeInactiveCleanupService? {
+    if (!config.freeInactiveCleanupEnabled) return null
+    val ses = sesConfigOf(config) ?: return null
+    return FreeInactiveCleanupService(
+        repository = PgFreeInactiveRepository(db.storm, db.postgres),
+        storage = storage,
+        notifier = SesFreeInactiveNotifier(TencentSesEmailClient(ses), templates),
+    )
+}
+
 /**
  * 生产用 SES 发码，仅显式开发环境可回退控制台。
  *
@@ -440,10 +474,8 @@ private fun codeSenderOf(
     config: ServerConfig,
     templates: (suspend (com.zxhhyj.starmusic.auth.CodePurpose) -> CodeEmailTemplate?)? = null,
 ): CodeSender {
-    val id = config.sesSecretId
-    val key = config.sesSecretKey
-    val from = config.sesFromAddress
-    if (id.isNullOrBlank() || key.isNullOrBlank() || from.isNullOrBlank()) {
+    val ses = sesConfigOf(config)
+    if (ses == null) {
         if (!config.development) {
             println("[warn] SES is not configured, verification email disabled")
             return DisabledCodeSender
@@ -451,23 +483,14 @@ private fun codeSenderOf(
         println("[warn] TENCENT_SECRET_ID / TENCENT_SECRET_KEY / TENCENT_SES_FROM 未配置，验证码只打控制台")
         return ConsoleCodeSender()
     }
-    println("[info] 验证码经 Tencent SES 发送（from=$from, region=${config.sesRegion}）")
-    return TencentSesCodeSender(
-        TencentSesConfig(
-            secretId = id,
-            secretKey = key,
-            fromAddress = from,
-            fromAlias = config.sesFromAlias,
-            region = config.sesRegion,
-        ),
-        templateProvider = templates,
-    )
+    println("[info] 验证码经 Tencent SES 发送（from=${ses.fromAddress}, region=${ses.region}）")
+    return TencentSesCodeSender(ses, templateProvider = templates)
 }
 
 /**
  * 后台任务。
  *
- * 每小时一轮清理；存储对账每天跑一次（首次启动立即跑一轮，免得等一天才修正漂移）。
+ * 每小时一轮清理；存储对账与免费存储过期提醒/清理每天跑一次（首次启动立即跑一轮）。
  * 单实例运行（compose 里 worker 只起一个）。
  */
 private fun runWorker(config: ServerConfig, db: ServerDatabase) {
@@ -477,16 +500,22 @@ private fun runWorker(config: ServerConfig, db: ServerDatabase) {
         // worker 进程保持存活（便于容器健康检查与日志），但不执行任何存储相关任务。
         println("[error] COS 未配置：worker 已禁用清理与容量对账，仅保持进程存活")
     }
+    val storage = objectStorageOf(config)
     val maintenance = MaintenanceService(
         repository = PgMaintenanceRepository(db.storm),
-        storage = objectStorageOf(config),
+        storage = storage,
     )
     val reconcile = ReconcileService(
         repository = PgMaintenanceRepository(db.storm),
         lister = objectListerOf(config),
     )
+    val templates = PgEmailTemplateRepository(db.storm, db.postgres)
+    val freeInactive = if (storageConfigured) freeInactiveCleanupOf(config, db, storage, templates) else null
+    if (storageConfigured && freeInactive == null) {
+        println("[warn] 免费层未活跃存储清理未启用（需启用 FREE_INACTIVE_CLEANUP_ENABLED 且配置 SES）")
+    }
     val ops = PgAdminOpsRepository(db.storm, db.postgres)
-    println("[info] worker started（每小时清理一轮，每 24h 对账一次）")
+    println("[info] worker started（每小时清理一轮，每 24h 对账与免费存储巡检一次）")
     runBlocking {
         if (!storageConfigured) {
             while (true) {
@@ -494,6 +523,7 @@ private fun runWorker(config: ServerConfig, db: ServerDatabase) {
             }
         }
         var lastReconcile = 0L
+        var lastFreeInactiveSweep = 0L
         while (true) {
             val now = epochMillis()
             var started = epochMillis()
@@ -522,6 +552,17 @@ private fun runWorker(config: ServerConfig, db: ServerDatabase) {
                     }
                     .onFailure { println("[worker] 存储对账失败：${it.message}") }
                     .let { recordWorkerRun(ops, "reconcile", started, it) }
+            }
+
+            if (freeInactive != null && now - lastFreeInactiveSweep >= RECONCILE_INTERVAL_MILLIS) {
+                started = epochMillis()
+                runSuspendCatching { freeInactive.sweep(now) }
+                    .onSuccess {
+                        lastFreeInactiveSweep = now
+                        if (!it.nothingToDo) println("[worker] 免费存储巡检: $it")
+                    }
+                    .onFailure { println("[worker] 免费存储巡检失败：${it.message}") }
+                    .let { recordWorkerRun(ops, "free-inactive-cleanup", started, it) }
             }
 
             delay(60 * 60 * 1000)

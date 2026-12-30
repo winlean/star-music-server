@@ -73,6 +73,8 @@ data class ServerConfig(
     val alipayPrivateKeyPem: String? = null,
     val alipayPublicKeyPem: String? = null,
     val alipayNotifyUrl: String? = null,
+    /** 是否启用免费层 150/173/180 天未活跃存储提醒与释放（需同时配置 COS 与 SES）。 */
+    val freeInactiveCleanupEnabled: Boolean = true,
 ) {
     val accessTokenSecret: String
         get() = accessTokenSecretCandidate?.takeIf { it.isProductionSecret() }
@@ -142,6 +144,7 @@ data class ServerConfig(
             alipayPrivateKeyPem = env("ALIPAY_PRIVATE_KEY_PEM")?.replace("\\n", "\n"),
             alipayPublicKeyPem = env("ALIPAY_PUBLIC_KEY_PEM")?.replace("\\n", "\n"),
             alipayNotifyUrl = env("ALIPAY_NOTIFY_URL"),
+            freeInactiveCleanupEnabled = env("FREE_INACTIVE_CLEANUP_ENABLED")?.toBooleanStrictOrNull() ?: true,
         ).also {
             require(it.maxStreams in 1..100_000 && it.mediaNodeCapacityBps >= 8)
             if (!it.development && it.role in setOf("api", "data")) {

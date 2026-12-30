@@ -146,6 +146,19 @@ public class AdminAuthService(
         )
     }
 
+    /** 校验已通过外部强认证（如 WebAuthn Passkey 验签）的管理员并签发会话。 */
+    public suspend fun loginVerifiedAdmin(adminId: String, now: Long): AdminSession {
+        val account = accounts.findById(adminId) ?: throw AuthError.InvalidSession
+        if (account.disabled) throw AuthError.UserDisabled
+        return issue(account, now)
+    }
+
+    /** 按邮箱查找未禁用管理员 ID（用于 Passkey 登录可选预填邮箱）。 */
+    public suspend fun findActiveAdminIdByEmail(email: String): String? {
+        val target = normalizeEmail(email) ?: return null
+        return accounts.findByEmail(target)?.takeIf { !it.disabled }?.id
+    }
+
     /** 当前管理员的资料（含最新角色/二次验证状态）。 */
     public suspend fun principalOf(adminId: String): AdminPrincipal? =
         accounts.findById(adminId)?.let {

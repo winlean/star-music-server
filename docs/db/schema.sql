@@ -396,3 +396,39 @@ CREATE TABLE IF NOT EXISTS t_security_transfer (id TEXT PRIMARY KEY, account TEX
 CREATE INDEX IF NOT EXISTS idx_security_transfer_account ON t_security_transfer (account, kind, expires);
 CREATE INDEX IF NOT EXISTS idx_security_transfer_expiry ON t_security_transfer (expires);
 CREATE TABLE IF NOT EXISTS t_security_sample (instance TEXT NOT NULL, day_start BIGINT NOT NULL, requests BIGINT NOT NULL, limited BIGINT NOT NULL, pressure INT NOT NULL, is_data BOOLEAN NOT NULL, sampled BIGINT NOT NULL, PRIMARY KEY (instance, day_start));
+
+-- 免费层长期未活跃存储提醒与释放状态（v15）：150 天首次提醒、173 天最终提醒、180 天释放 COS 音频。
+CREATE TABLE IF NOT EXISTS t_free_storage_notice (
+    user_id            TEXT PRIMARY KEY REFERENCES t_user (id) ON DELETE CASCADE,
+    activity_anchor_at BIGINT NOT NULL,
+    notice_30d_sent_at BIGINT,
+    notice_7d_sent_at  BIGINT,
+    released_at        BIGINT,
+    updated_at         BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_free_storage_notice_updated ON t_free_storage_notice (updated_at);
+
+-- 管理员 Passkey / WebAuthn 凭据与一次性挑战（v16）：挑战落库以支持多实例负载均衡。
+CREATE TABLE IF NOT EXISTS t_admin_passkey (
+    credential_id TEXT PRIMARY KEY,
+    admin_id      TEXT   NOT NULL REFERENCES t_admin (id) ON DELETE CASCADE,
+    label         TEXT   NOT NULL DEFAULT '',
+    public_key    TEXT   NOT NULL,
+    sign_count    BIGINT NOT NULL DEFAULT 0,
+    transports    TEXT   NOT NULL DEFAULT '',
+    created_at    BIGINT NOT NULL,
+    last_used_at  BIGINT
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_passkey_admin ON t_admin_passkey (admin_id);
+
+CREATE TABLE IF NOT EXISTS t_admin_webauthn_challenge (
+    challenge  TEXT PRIMARY KEY,
+    purpose    TEXT   NOT NULL CHECK (purpose IN ('register', 'login')),
+    admin_id   TEXT,
+    expires_at BIGINT NOT NULL,
+    created_at BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_webauthn_challenge_exp ON t_admin_webauthn_challenge (expires_at);

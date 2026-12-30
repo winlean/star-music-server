@@ -22,7 +22,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.zxhhyj.music.protocol.admin.AdminCreatePlanRequest
 import com.zxhhyj.music.protocol.admin.AdminPlanDto
@@ -31,28 +30,26 @@ import com.zxhhyj.starmusic.admin.resources.ic_material_refresh
 import com.zxhhyj.ui.basic.Button
 import com.zxhhyj.ui.basic.ButtonDefaults
 import com.zxhhyj.ui.basic.Icon
-import com.zxhhyj.ui.basic.LinearProgressIndicator
-import com.zxhhyj.ui.basic.RoundColumn
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.basic.TextButton
+import com.zxhhyj.ui.basic.item.ItemDivider
 import com.zxhhyj.ui.theme.StarTheme
 import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.vectorResource
 
 /**
- * 套餐编辑。
- *
- * 为什么值得单独一页：套餐是**权益的唯一来源**——能不能在线播放、码率上限、
- * 月流量、设备数、空间全在这里。改完立刻生效（取流时会重新读 `t_plan`），不用重启服务。
+ * 套餐管理（精简版）：
+ * - 默认以紧凑列表展示各档套餐（价格、空间、流量、状态），点击「编辑」展开编辑区
+ * - 「新建套餐」默认折叠，点击按钮才展开，不再常驻占满上半屏
  */
 @Composable
 fun PlansScreen(api: AdminApi) {
     val strings = LocalAdminStrings.current
     var plans by remember { mutableStateOf<List<AdminPlanDto>>(emptyList()) }
     var enforced by remember { mutableStateOf(false) }
-    var usedBytes by remember { mutableStateOf(0L) }
-    var capacityBytes by remember { mutableStateOf(0L) }
+    var editingCode by remember { mutableStateOf<String?>(null) }
+    var showCreate by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -61,8 +58,7 @@ fun PlansScreen(api: AdminApi) {
             .onSuccess {
                 plans = it.plans
                 enforced = it.deviceLimitEnforced
-                usedBytes = it.storageUsedBytes
-                capacityBytes = it.storageCapacityBytes
+                error = null
             }
             .onFailure { error = it.message }
     }
@@ -78,6 +74,7 @@ fun PlansScreen(api: AdminApi) {
                     vertical = StarTheme.spacing.md,
                 ),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
         ) {
             Text(
                 text = strings.plansHint(enforced),
@@ -85,6 +82,19 @@ fun PlansScreen(api: AdminApi) {
                 color = StarTheme.colors.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
+            if (api.canWrite) {
+                Button(
+                    onClick = {
+                        showCreate = !showCreate
+                        if (showCreate) editingCode = null
+                    },
+                ) {
+                    Text(
+                        if (showCreate) strings.collapseAction else strings.newPlanTitle,
+                        style = StarTheme.typography.caption,
+                    )
+                }
+            }
             TextButton(onClick = { scope.launch { reload() } }) {
                 Icon(
                     imageVector = vectorResource(Res.drawable.ic_material_refresh),
@@ -102,75 +112,71 @@ fun PlansScreen(api: AdminApi) {
                 Hint(it, isError = true)
             }
         }
-        if (!api.canWrite) {
-            Column(Modifier.padding(horizontal = adaptiveContentHorizontalPadding)) {
-                Hint(strings.readOnlyHint)
-            }
-        }
-
-        // 总容量护栏：桶只有固定额度时，这个数比单个用户的配额更关键。
-        if (capacityBytes > 0) {
-            val ratio = (usedBytes.toDouble() / capacityBytes).coerceIn(0.0, 1.0)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = adaptiveContentHorizontalPadding,
-                        vertical = StarTheme.spacing.sm,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = strings.bucketLabel,
-                    style = StarTheme.typography.caption,
-                    color = StarTheme.colors.onSurfaceVariant,
-                )
-                Spacer(Modifier.width(StarTheme.spacing.md))
-                LinearProgressIndicator(
-                    progress = ratio.toFloat(),
-                    modifier = Modifier.width(240.dp),
-                    color = if (ratio > 0.9) StarTheme.colors.error else StarTheme.colors.primary,
-                    strokeWidth = 10.dp,
-                )
-                Spacer(Modifier.width(StarTheme.spacing.md))
-                Text(
-                    text = strings.bucketSummary(
-                        formatBytes(usedBytes),
-                        formatBytes(capacityBytes),
-                        formatBytes((capacityBytes - usedBytes).coerceAtLeast(0)),
-                    ),
-                    style = StarTheme.typography.micro,
-                )
-            }
-        }
 
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
         ) {
-            if (api.canWrite) {
+            if (api.canWrite && showCreate) {
                 NewPlanEditor(
                     api = api,
                     onCreated = {
+                        showCreate = false
                         scope.launch { reload() }
                     },
                 )
-                Spacer(Modifier.height(StarTheme.spacing.lg))
+                Spacer(Modifier.height(StarTheme.spacing.md))
             }
-            plans.forEach { plan ->
-                PlanEditor(
-                    api = api,
-                    plan = plan,
-                    onSaved = { updated ->
-                        plans = plans.map { if (it.code == updated.code) updated else it }
-                    },
-                    onDeleted = {
-                        plans = plans.filterNot { it.code == plan.code }
-                        scope.launch { reload() }
-                    },
-                )
-                Spacer(Modifier.height(StarTheme.spacing.lg))
+
+            AdminRowsSection(strings.navPlans) {
+                plans.forEachIndexed { index, plan ->
+                    val expanded = editingCode == plan.code
+                    ListRow(
+                        title = "${plan.name} (${plan.code})",
+                        subtitle = buildString {
+                            append(strings.pricePreview(plan.priceCents.toString()))
+                            append(" / ").append(plan.durationDays).append("d")
+                            append(" · ").append(formatBytes(plan.quotaBytes))
+                            append(" / ").append(formatBytes(plan.trafficBytes))
+                            append(" · ").append(plan.maxDevices).append(" dev")
+                        },
+                        detail = buildString {
+                            append(if (plan.active) strings.enabledLabel else strings.disabledLabel)
+                            if (plan.maxBitrate > 0) append(" · <= ${plan.maxBitrate / 1000}kbps")
+                            plan.huaweiProductId?.takeIf { it.isNotBlank() }?.let { append(" · IAP: $it") }
+                        },
+                        actions = {
+                            TextButton(
+                                onClick = {
+                                    editingCode = if (expanded) null else plan.code
+                                    if (!expanded) showCreate = false
+                                },
+                            ) {
+                                Text(
+                                    if (expanded) strings.collapseAction else strings.editAction,
+                                    style = StarTheme.typography.caption,
+                                )
+                            }
+                        },
+                    )
+                    if (expanded) {
+                        PlanEditor(
+                            api = api,
+                            plan = plan,
+                            onSaved = { updated ->
+                                plans = plans.map { if (it.code == updated.code) updated else it }
+                                editingCode = null
+                            },
+                            onDeleted = {
+                                plans = plans.filterNot { it.code == plan.code }
+                                editingCode = null
+                                scope.launch { reload() }
+                            },
+                        )
+                    }
+                    if (index != plans.lastIndex) ItemDivider()
+                }
             }
             Spacer(Modifier.height(StarTheme.spacing.xl))
         }
@@ -183,16 +189,15 @@ private fun NewPlanEditor(api: AdminApi, onCreated: () -> Unit) {
     var code by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("0") }
-    var quotaGb by remember { mutableStateOf("0") }
-    var trafficGb by remember { mutableStateOf("0") }
-    var devices by remember { mutableStateOf("1") }
+    var quotaGb by remember { mutableStateOf("5") }
+    var trafficGb by remember { mutableStateOf("10") }
+    var devices by remember { mutableStateOf("3") }
     var bitrate by remember { mutableStateOf("0") }
     var sortOrder by remember { mutableStateOf("0") }
     var durationDays by remember { mutableStateOf("30") }
     var huaweiProductId by remember { mutableStateOf("") }
     var huaweiProductType by remember { mutableStateOf("non_renewable") }
-    var allowStream by remember { mutableStateOf(true) }
-    var allowDownload by remember { mutableStateOf(true) }
+    var allowMedia by remember { mutableStateOf(true) }
     var active by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -204,24 +209,29 @@ private fun NewPlanEditor(api: AdminApi, onCreated: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
             verticalAlignment = Alignment.Bottom,
         ) {
-            LabeledField(strings.fieldCode, code, { code = it }, Modifier.width(140.dp))
-            LabeledField(strings.fieldName, name, { name = it }, Modifier.width(220.dp))
+            LabeledField(strings.fieldCode, code, { code = it }, Modifier.width(120.dp))
+            LabeledField(strings.fieldName, name, { name = it }, Modifier.width(180.dp))
             NumberField(strings.fieldPriceCents, price, { price = it }, 120.dp)
-            NumberField(strings.fieldQuotaGb, quotaGb, { quotaGb = it }, 120.dp)
-            NumberField(strings.fieldTrafficGb, trafficGb, { trafficGb = it }, 140.dp)
-            NumberField(strings.fieldDevices, devices, { devices = it }, 100.dp)
-            NumberField(strings.fieldBitrate, bitrate, { bitrate = it }, 130.dp)
-            NumberField(strings.fieldSortOrder, sortOrder, { sortOrder = it }, 100.dp)
             NumberField(strings.fieldDurationDays, durationDays, { durationDays = it }, 110.dp)
-            LabeledField(strings.fieldHuaweiProductId, huaweiProductId, { huaweiProductId = it }, Modifier.width(200.dp))
-            LabeledField(strings.fieldHuaweiProductType, huaweiProductType, { huaweiProductType = it }, Modifier.width(160.dp))
+            NumberField(strings.fieldQuotaGb, quotaGb, { quotaGb = it }, 110.dp)
+            NumberField(strings.fieldTrafficGb, trafficGb, { trafficGb = it }, 120.dp)
+        }
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            NumberField(strings.fieldDevices, devices, { devices = it }, 100.dp)
+            NumberField(strings.fieldBitrate, bitrate, { bitrate = it }, 120.dp)
+            NumberField(strings.fieldSortOrder, sortOrder, { sortOrder = it }, 100.dp)
+            LabeledField(strings.fieldHuaweiProductId, huaweiProductId, { huaweiProductId = it }, Modifier.width(180.dp))
+            LabeledField(strings.fieldHuaweiProductType, huaweiProductType, { huaweiProductType = it }, Modifier.width(150.dp))
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.xl),
         ) {
-            ToggleRow(strings.allowStream, allowStream, onChange = { allowStream = it })
-            ToggleRow(strings.allowDownload, allowDownload, onChange = { allowDownload = it })
+            ToggleRow("${strings.allowStream} / ${strings.allowDownload}", allowMedia, onChange = { allowMedia = it })
             ToggleRow(strings.fieldActive, active, onChange = { active = it })
             Spacer(Modifier.weight(1f))
             Button(
@@ -239,9 +249,9 @@ private fun NewPlanEditor(api: AdminApi, onCreated: () -> Unit) {
                                     quotaBytes = (quotaGb.toLongOrNull() ?: 0L) * GB,
                                     trafficBytes = (trafficGb.toLongOrNull() ?: 0L) * GB,
                                     maxDevices = devices.toIntOrNull() ?: 0,
-                                    allowStream = allowStream,
+                                    allowStream = allowMedia,
                                     maxBitrate = bitrate.toIntOrNull() ?: 0,
-                                    allowDownload = allowDownload,
+                                    allowDownload = allowMedia,
                                     active = active,
                                     sortOrder = sortOrder.toIntOrNull() ?: 0,
                                     durationDays = durationDays.toIntOrNull() ?: 30,
@@ -249,23 +259,7 @@ private fun NewPlanEditor(api: AdminApi, onCreated: () -> Unit) {
                                     huaweiProductType = huaweiProductType.trim().ifEmpty { "non_renewable" },
                                 ),
                             )
-                        }.onSuccess {
-                            code = ""
-                            name = ""
-                            price = "0"
-                            quotaGb = "0"
-                            trafficGb = "0"
-                            devices = "1"
-                            bitrate = "0"
-                            sortOrder = "0"
-                            durationDays = "30"
-                            huaweiProductId = ""
-                            huaweiProductType = "non_renewable"
-                            allowStream = true
-                            allowDownload = true
-                            active = true
-                            onCreated()
-                        }.onFailure { error = it.message }
+                        }.onSuccess { onCreated() }.onFailure { error = it.message }
                         busy = false
                     }
                 },
@@ -283,7 +277,6 @@ private fun PlanEditor(
     onDeleted: () -> Unit,
 ) {
     val strings = LocalAdminStrings.current
-    // 以 plan 为 key：保存后列表刷新，输入框会同步成服务端返回的新值。
     var name by remember(plan) { mutableStateOf(plan.name) }
     var price by remember(plan) { mutableStateOf(plan.priceCents.toString()) }
     var quotaGb by remember(plan) { mutableStateOf((plan.quotaBytes / GB).toString()) }
@@ -294,116 +287,92 @@ private fun PlanEditor(
     var durationDays by remember(plan) { mutableStateOf(plan.durationDays.toString()) }
     var huaweiProductId by remember(plan) { mutableStateOf(plan.huaweiProductId.orEmpty()) }
     var huaweiProductType by remember(plan) { mutableStateOf(plan.huaweiProductType) }
-    var allowStream by remember(plan) { mutableStateOf(plan.allowStream) }
-    var allowDownload by remember(plan) { mutableStateOf(plan.allowDownload) }
+    var allowMedia by remember(plan) { mutableStateOf(plan.allowStream || plan.allowDownload) }
     var active by remember(plan) { mutableStateOf(plan.active) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    RoundColumn {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(StarTheme.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = StarTheme.spacing.lg, vertical = StarTheme.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
+    ) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
+            verticalAlignment = Alignment.Bottom,
         ) {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Text(
-                    text = plan.code,
-                    style = StarTheme.typography.labelStrong,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Spacer(Modifier.width(StarTheme.spacing.md))
-                LabeledField(
-                    label = strings.fieldName,
-                    value = name,
-                    onValueChange = { name = it },
-                    modifier = Modifier.width(240.dp),
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = strings.pricePreview(price.ifBlank { "0" }),
-                    style = StarTheme.typography.micro,
-                    color = StarTheme.colors.onSurfaceVariant,
-                )
-            }
-
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                NumberField(strings.fieldPriceCents, price, { price = it }, 120.dp)
-                NumberField(strings.fieldQuotaGb, quotaGb, { quotaGb = it }, 120.dp)
-                NumberField(strings.fieldTrafficGb, trafficGb, { trafficGb = it }, 140.dp)
-                NumberField(strings.fieldDevices, devices, { devices = it }, 100.dp)
-                NumberField(strings.fieldBitrate, bitrate, { bitrate = it }, 130.dp)
-                NumberField(strings.fieldSortOrder, sortOrder, { sortOrder = it }, 100.dp)
-                NumberField(strings.fieldDurationDays, durationDays, { durationDays = it }, 110.dp)
-                LabeledField(strings.fieldHuaweiProductId, huaweiProductId, { huaweiProductId = it }, Modifier.width(200.dp))
-                LabeledField(strings.fieldHuaweiProductType, huaweiProductType, { huaweiProductType = it }, Modifier.width(160.dp))
-            }
-
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.xl),
-            ) {
-                ToggleRow(strings.allowStream, allowStream, onChange = { allowStream = it }, enabled = api.canWrite)
-                ToggleRow(strings.allowDownload, allowDownload, onChange = { allowDownload = it }, enabled = api.canWrite)
-                ToggleRow(strings.fieldActive, active, onChange = { active = it }, enabled = api.canWrite)
-                Spacer(Modifier.weight(1f))
-                Button(
-                    enabled = !busy && api.canWrite,
-                    onClick = {
-                        busy = true
-                        error = null
-                        scope.launch {
-                            runSuspendCatching {
-                                api.updatePlan(
-                                    plan.copy(
-                                        name = name.trim(),
-                                        priceCents = price.toIntOrNull() ?: 0,
-                                        quotaBytes = (quotaGb.toLongOrNull() ?: 0L) * GB,
-                                        trafficBytes = (trafficGb.toLongOrNull() ?: 0L) * GB,
-                                        maxDevices = devices.toIntOrNull() ?: 0,
-                                        allowStream = allowStream,
-                                        maxBitrate = bitrate.toIntOrNull() ?: 0,
-                                        allowDownload = allowDownload,
-                                        active = active,
-                                        sortOrder = sortOrder.toIntOrNull() ?: 0,
-                                        durationDays = durationDays.toIntOrNull() ?: 30,
-                                        huaweiProductId = huaweiProductId.trim().takeIf { it.isNotEmpty() },
-                                        huaweiProductType = huaweiProductType.trim().ifEmpty { "non_renewable" },
-                                    ),
-                                )
-                            }.onSuccess(onSaved).onFailure { error = it.message }
-                            busy = false
-                        }
-                    },
-                ) { Text(strings.saveAction, style = StarTheme.typography.caption) }
-                TextButton(
-                    enabled = !busy && api.canWrite,
-                    colors = ButtonDefaults.textButtonColors(contentColor = StarTheme.colors.error),
-                    onClick = {
-                        busy = true
-                        error = null
-                        scope.launch {
-                            runSuspendCatching { api.deletePlan(plan.code) }
-                                .onSuccess { onDeleted() }
-                                .onFailure { error = it.message }
-                            busy = false
-                        }
-                    },
-                ) { Text(strings.deletePlanAction, style = StarTheme.typography.caption) }
-            }
-
-            Hint(strings.planHint)
-            error?.let { Hint(it, isError = true) }
+            LabeledField(strings.fieldName, name, { name = it }, Modifier.width(180.dp))
+            NumberField(strings.fieldPriceCents, price, { price = it }, 120.dp)
+            NumberField(strings.fieldDurationDays, durationDays, { durationDays = it }, 110.dp)
+            NumberField(strings.fieldQuotaGb, quotaGb, { quotaGb = it }, 110.dp)
+            NumberField(strings.fieldTrafficGb, trafficGb, { trafficGb = it }, 120.dp)
         }
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            NumberField(strings.fieldDevices, devices, { devices = it }, 100.dp)
+            NumberField(strings.fieldBitrate, bitrate, { bitrate = it }, 120.dp)
+            NumberField(strings.fieldSortOrder, sortOrder, { sortOrder = it }, 100.dp)
+            LabeledField(strings.fieldHuaweiProductId, huaweiProductId, { huaweiProductId = it }, Modifier.width(180.dp))
+            LabeledField(strings.fieldHuaweiProductType, huaweiProductType, { huaweiProductType = it }, Modifier.width(150.dp))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.lg),
+        ) {
+            ToggleRow("${strings.allowStream} / ${strings.allowDownload}", allowMedia, onChange = { allowMedia = it }, enabled = api.canWrite)
+            ToggleRow(strings.fieldActive, active, onChange = { active = it }, enabled = api.canWrite)
+            Spacer(Modifier.weight(1f))
+            Button(
+                enabled = !busy && api.canWrite,
+                onClick = {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        runSuspendCatching {
+                            api.updatePlan(
+                                plan.copy(
+                                    name = name.trim(),
+                                    priceCents = price.toIntOrNull() ?: 0,
+                                    quotaBytes = (quotaGb.toLongOrNull() ?: 0L) * GB,
+                                    trafficBytes = (trafficGb.toLongOrNull() ?: 0L) * GB,
+                                    maxDevices = devices.toIntOrNull() ?: 0,
+                                    allowStream = allowMedia,
+                                    maxBitrate = bitrate.toIntOrNull() ?: 0,
+                                    allowDownload = allowMedia,
+                                    active = active,
+                                    sortOrder = sortOrder.toIntOrNull() ?: 0,
+                                    durationDays = durationDays.toIntOrNull() ?: 30,
+                                    huaweiProductId = huaweiProductId.trim().takeIf { it.isNotEmpty() },
+                                    huaweiProductType = huaweiProductType.trim().ifEmpty { "non_renewable" },
+                                ),
+                            )
+                        }.onSuccess(onSaved).onFailure { error = it.message }
+                        busy = false
+                    }
+                },
+            ) { Text(strings.saveAction, style = StarTheme.typography.caption) }
+            TextButton(
+                enabled = !busy && api.canWrite,
+                colors = ButtonDefaults.textButtonColors(contentColor = StarTheme.colors.error),
+                onClick = {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        runSuspendCatching { api.deletePlan(plan.code) }
+                            .onSuccess { onDeleted() }
+                            .onFailure { error = it.message }
+                        busy = false
+                    }
+                },
+            ) { Text(strings.deletePlanAction, style = StarTheme.typography.caption) }
+        }
+        error?.let { Hint(it, isError = true) }
     }
 }

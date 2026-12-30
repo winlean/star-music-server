@@ -6,7 +6,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -29,7 +28,7 @@ data class TencentSesConfig(
     }
 }
 
-/** 后台可编辑的验证码邮件模板；`{code}` 会被替换成实际验证码。 */
+/** 后台可编辑的邮件模板（验证码使用 `{code}`，通知模板可使用各自占位符）。 */
 data class CodeEmailTemplate(
     val subject: String,
     val textBody: String,
@@ -37,35 +36,27 @@ data class CodeEmailTemplate(
 )
 
 /**
- * 通过 Tencent Cloud SES 发送验证码。
+ * 通用 Tencent Cloud SES 邮件发送客户端（Simple 模式）。
  *
- * 直接调 `SendEmail` API（Simple 模式，不走模板），这样验证码文案可以随代码走版本控制。
- * 失败时抛异常——调用方（路由层）应该把它当成 500 处理，而不是假装发出去了。
+ * 验证码发送与后台通知邮件（例如免费存储过期提醒）共用同一套 TC3 签名与错误检查。
  */
-class TencentSesCodeSender(
+class TencentSesEmailClient(
     private val config: TencentSesConfig,
     private val client: HttpClient = defaultHttpClient(),
     private val clock: () -> Long = { currentEpochSeconds() },
-    /** 模板提供者；返回 null 时退回代码内置文案。 */
-    private val templateProvider: (suspend (CodePurpose) -> CodeEmailTemplate?)? = null,
-) : CodeSender {
-
+) {
     private val json = Json { encodeDefaults = false; explicitNulls = false }
 
-    override suspend fun send(email: String, purpose: CodePurpose, code: String) {
-        val template = templateProvider?.invoke(purpose)
-        val subject = template?.subject?.takeIf { it.isNotBlank() } ?: subjectOf(purpose)
-        val text = (template?.textBody ?: textBody(purpose, code)).replace("{code}", code)
-        val html = (template?.htmlBody ?: htmlBody(purpose, code)).replace("{code}", code)
+    suspend fun send(to: String, subject: String, textBody: String, htmlBody: String) {
         val payload = json.encodeToString(
             SendEmailRequest.serializer(),
             SendEmailRequest(
                 fromEmailAddress = buildFromAddress(),
-                destination = listOf(email),
+                destination = listOf(to),
                 subject = subject,
                 simple = Simple(
-                    html = html,
-                    text = text,
+                    html = htmlBody,
+                    text = textBody,
                 ),
             ),
         )
@@ -103,6 +94,31 @@ class TencentSesCodeSender(
 
     private fun buildFromAddress(): String =
         config.fromAlias?.let { "$it <${config.fromAddress}>" } ?: config.fromAddress
+}
+
+/**
+ * 通过 Tencent Cloud SES 发送验证码。
+ *
+ * 直接调 `SendEmail` API（Simple 模式，不走模板），这样验证码文案可以随代码走版本控制。
+ * 失败时抛异常——调用方（路由层）应该把它当成 500 处理，而不是假装发出去了。
+ */
+class TencentSesCodeSender(
+    config: TencentSesConfig,
+    client: HttpClient = defaultHttpClient(),
+    clock: () -> Long = { currentEpochSeconds() },
+    /** 模板提供者；返回 null 时退回代码内置文案。 */
+    private val templateProvider: (suspend (CodePurpose) -> CodeEmailTemplate?)? = null,
+) : CodeSender {
+
+    private val mailClient = TencentSesEmailClient(config, client, clock)
+
+    override suspend fun send(email: String, purpose: CodePurpose, code: String) {
+        val template = templateProvider?.invoke(purpose)
+        val subject = template?.subject?.takeIf { it.isNotBlank() } ?: subjectOf(purpose)
+        val text = (template?.textBody ?: textBody(purpose, code)).replace("{code}", code)
+        val html = (template?.htmlBody ?: htmlBody(purpose, code)).replace("{code}", code)
+        mailClient.send(to = email, subject = subject, textBody = text, htmlBody = html)
+    }
 
     private fun subjectOf(purpose: CodePurpose): String = when (purpose) {
         CodePurpose.REGISTER -> "Star Music 注册验证码"

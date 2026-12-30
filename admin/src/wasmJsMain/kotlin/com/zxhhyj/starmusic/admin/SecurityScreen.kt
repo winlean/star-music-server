@@ -1,9 +1,21 @@
 package com.zxhhyj.starmusic.admin
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.zxhhyj.starmusic.security.SecurityOverview
@@ -15,8 +27,40 @@ import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private enum class SecurityTab { Guard, Audit }
+
+/** 安全中心：将「防护策略」与「审计日志」整合为子标签，减少一级导航碎片。 */
 @Composable
 fun SecurityScreen(api: AdminApi) {
+    val s = LocalAdminStrings.current
+    var activeTab by remember { mutableStateOf(SecurityTab.Guard) }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = adaptiveContentHorizontalPadding, vertical = StarTheme.spacing.md),
+        ) {
+            ChoiceChips(
+                options = listOf(
+                    SecurityTab.Guard.name to s.tabGuard,
+                    SecurityTab.Audit.name to s.tabAudit,
+                ),
+                selected = activeTab.name,
+                onSelect = { name -> activeTab = SecurityTab.valueOf(name) },
+            )
+        }
+
+        when (activeTab) {
+            SecurityTab.Guard -> GuardPolicyTab(api)
+            SecurityTab.Audit -> AuditScreen(api)
+        }
+    }
+}
+
+@Composable
+private fun GuardPolicyTab(api: AdminApi) {
     val s = LocalAdminStrings.current
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf<SecurityOverview?>(null) }
@@ -63,14 +107,17 @@ fun SecurityScreen(api: AdminApi) {
             if (!api.canManageAdmins) Hint(s.guardOwner)
         }
 
-        // Refresh telemetry independently of a draft. Never overwrite an unsaved edit.
         var draft by remember(editKey) { mutableStateOf(data.policy) }
         var minute by remember(editKey) { mutableStateOf(draft.mailMinute.toString()) }
         var hour by remember(editKey) { mutableStateOf(draft.mailHour.toString()) }
         var day by remember(editKey) { mutableStateOf(draft.mailDay.toString()) }
         var percent by remember(editKey) { mutableStateOf(draft.warnPercent.toString()) }
-        val policy = draft.copy(mailMinute = minute.toIntOrNull() ?: 0, mailHour = hour.toIntOrNull() ?: 0,
-            mailDay = day.toIntOrNull() ?: 0, warnPercent = percent.toIntOrNull() ?: 0)
+        val policy = draft.copy(
+            mailMinute = minute.toIntOrNull() ?: 0,
+            mailHour = hour.toIntOrNull() ?: 0,
+            mailDay = day.toIntOrNull() ?: 0,
+            warnPercent = percent.toIntOrNull() ?: 0,
+        )
         val stale = draft.revision != data.policy.revision
         val editable = api.canManageAdmins && !busy && !stale
         AdminSection(s.guardManual) {

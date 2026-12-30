@@ -44,6 +44,7 @@ fun AdminsScreen(api: AdminApi) {
     val strings = LocalAdminStrings.current
     var admins by remember { mutableStateOf<List<AdminAccountDto>>(emptyList()) }
     var selectedId by remember { mutableStateOf<String?>(null) }
+    var showCreate by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -71,8 +72,15 @@ fun AdminsScreen(api: AdminApi) {
                     vertical = StarTheme.spacing.md,
                 ),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
         ) {
             Spacer(Modifier.weight(1f))
+            Button(onClick = { showCreate = !showCreate }) {
+                Text(
+                    if (showCreate) strings.collapseAction else strings.newAdminTitle,
+                    style = StarTheme.typography.caption,
+                )
+            }
             TextButton(enabled = !busy, onClick = { scope.launch { reload() } }) {
                 Icon(
                     imageVector = vectorResource(Res.drawable.ic_material_refresh),
@@ -101,17 +109,20 @@ fun AdminsScreen(api: AdminApi) {
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
         ) {
-            NewAdminSection(
-                api = api,
-                busy = busy,
-                onBusyChange = { busy = it },
-                onError = { error = it },
-                onCreated = {
-                    notice = null
-                    scope.launch { reload() }
-                },
-            )
-            Spacer(Modifier.height(StarTheme.spacing.lg))
+            if (showCreate) {
+                NewAdminSection(
+                    api = api,
+                    busy = busy,
+                    onBusyChange = { busy = it },
+                    onError = { error = it },
+                    onCreated = {
+                        showCreate = false
+                        notice = null
+                        scope.launch { reload() }
+                    },
+                )
+                Spacer(Modifier.height(StarTheme.spacing.lg))
+            }
 
             AdminRowsSection(strings.adminsTitle) {
                 if (!loaded && error == null) {
@@ -365,7 +376,6 @@ private fun AdminDetailSection(
             ) { Text(strings.resetPasswordAction, style = StarTheme.typography.caption) }
         }
 
-        notice?.let { Hint(it) }
-        error?.let { Hint(it, isError = true) }
+        // 统一使用顶部横幅展示结果与错误，避免底部再重复渲染一遍。
     }
 }
