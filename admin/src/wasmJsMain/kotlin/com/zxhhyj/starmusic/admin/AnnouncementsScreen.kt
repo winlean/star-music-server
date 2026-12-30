@@ -1,6 +1,5 @@
 package com.zxhhyj.starmusic.admin
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,7 +29,6 @@ import com.zxhhyj.music.protocol.admin.AdminUpdateEmailTemplateRequest
 import com.zxhhyj.starmusic.admin.resources.Res
 import com.zxhhyj.starmusic.admin.resources.ic_material_refresh
 import com.zxhhyj.ui.basic.Button
-import com.zxhhyj.ui.basic.ButtonDefaults
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.basic.TextButton
@@ -41,6 +39,18 @@ import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.vectorResource
 
+@Composable
+internal fun AnnouncementsScreen(api: AdminApi) {
+    val strings = LocalAdminStrings.current
+    var templates by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        PageHeader(strings.navAnnouncements)
+        AdminTabs(listOf(strings.announcementsTitle, strings.emailTemplatesTitle), if (templates) 1 else 0,
+            onSelect = { templates = it == 1 })
+        if (templates) EmailTemplatesTabContent(api) else AnnouncementsTabContent(api)
+    }
+}
+
 private val CODE_TEMPLATE_CODES = setOf("register", "login", "reset", "bind")
 
 /** 公告子标签：新建表单默认折叠，点击按钮展开；列表项支持行内触发编辑与删除。 */
@@ -49,6 +59,7 @@ fun AnnouncementsTabContent(api: AdminApi) {
     val strings = LocalAdminStrings.current
     var announcements by remember { mutableStateOf<List<AdminAnnouncementDto>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
     var showForm by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -83,7 +94,7 @@ fun AnnouncementsTabContent(api: AdminApi) {
 
     LaunchedEffect(Unit) { reload() }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -106,6 +117,7 @@ fun AnnouncementsTabContent(api: AdminApi) {
                             active = true
                             publishedAtText = ""
                             expiresAtText = ""
+                            scope.launch { scroll.scrollTo(0) }
                             showForm = true
                         }
                     },
@@ -136,28 +148,16 @@ fun AnnouncementsTabContent(api: AdminApi) {
             AdminSection(if (editingId == null) strings.newAnnouncementTitle else strings.editAnnouncementTitle) {
                 LabeledField(strings.fieldTitle, title, { title = it })
                 LabeledMultilineField(strings.fieldContent, content, { content = it }, minLines = 3)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    LabeledField(
-                        strings.fieldPublishedAtMs,
-                        publishedAtText,
-                        { publishedAtText = it.filter { c -> c.isDigit() } },
-                        Modifier.width(200.dp),
-                    )
-                    LabeledField(
-                        strings.fieldExpiresAtMs,
-                        expiresAtText,
-                        { expiresAtText = it.filter { c -> c.isDigit() } },
-                        Modifier.width(200.dp),
-                    )
-                    ToggleRow(strings.fieldActive, active, onChange = { active = it })
+                FormGrid(2) { width ->
+                    LabeledField(strings.fieldPublishedAtMs, publishedAtText, { publishedAtText = it }, Modifier.width(width), strings.dateHint)
+                    LabeledField(strings.fieldExpiresAtMs, expiresAtText, { expiresAtText = it }, Modifier.width(width), strings.dateHint)
                 }
+                val valid = validDateRange(publishedAtText, expiresAtText)
+                if (!valid) Hint(strings.invalidDate, isError = true)
+                ToggleRow(strings.fieldActive, active, onChange = { active = it })
                 Row(horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm)) {
                     Button(
-                        enabled = !busy && title.isNotBlank() && content.isNotBlank(),
+                        enabled = !busy && valid && title.isNotBlank() && content.isNotBlank(),
                         onClick = {
                             busy = true
                             error = null
@@ -165,8 +165,8 @@ fun AnnouncementsTabContent(api: AdminApi) {
                                 title = title.trim(),
                                 content = content,
                                 active = active,
-                                publishedAt = publishedAtText.toLongOrNull(),
-                                expiresAt = expiresAtText.toLongOrNull(),
+                                publishedAt = parseDateInput(publishedAtText),
+                                expiresAt = parseDateInput(expiresAtText),
                             )
                             scope.launch {
                                 runSuspendCatching {
@@ -188,7 +188,8 @@ fun AnnouncementsTabContent(api: AdminApi) {
             }
         }
 
-        AdminRowsSection(strings.announcementsTitle) {
+        if (showForm) Spacer(Modifier.height(16.dp))
+        AdminRowsSection(null) {
             if (!loaded && error == null) {
                 ItemTint { Text(strings.loading) }
             } else if (announcements.isEmpty()) {
@@ -197,11 +198,11 @@ fun AnnouncementsTabContent(api: AdminApi) {
             announcements.forEachIndexed { index, item ->
                 ListRow(
                     title = item.title,
-                    subtitle = strings.announcementMeta(
+                    subtitle = item.content,
+                    detail = strings.announcementMeta(
                         item.publishedAt?.let { formatMillis(it) } ?: "-",
                         item.expiresAt?.let { formatMillis(it) } ?: "-",
-                    ),
-                    detail = "${if (item.active) strings.enabledLabel else strings.disabledLabel} · ${item.id}",
+                    ) + " · ${if (item.active) strings.enabledLabel else strings.disabledLabel} · ${item.id}",
                     actions = {
                         if (api.canWrite) {
                             TextButton(
@@ -211,28 +212,25 @@ fun AnnouncementsTabContent(api: AdminApi) {
                                     title = item.title
                                     content = item.content
                                     active = item.active
-                                    publishedAtText = item.publishedAt?.toString() ?: ""
-                                    expiresAtText = item.expiresAt?.toString() ?: ""
+                                    publishedAtText = editableDate(item.publishedAt)
+                                    expiresAtText = editableDate(item.expiresAt)
+                                    scope.launch { scroll.scrollTo(0) }
                                     showForm = true
                                 },
                             ) { Text(strings.editAction, style = StarTheme.typography.caption) }
-                            TextButton(
-                                enabled = !busy,
-                                colors = ButtonDefaults.textButtonColors(contentColor = StarTheme.colors.error),
-                                onClick = {
-                                    busy = true
-                                    error = null
-                                    scope.launch {
-                                        runSuspendCatching { api.deleteAnnouncement(item.id) }
-                                            .onSuccess {
-                                                if (editingId == item.id) resetForm()
-                                                reload()
-                                            }
-                                            .onFailure { error = it.message }
-                                        busy = false
-                                    }
-                                },
-                            ) { Text(strings.deleteAction, style = StarTheme.typography.caption) }
+                            DestructiveAction(strings.deleteAction, item.title, !busy) {
+                                busy = true
+                                error = null
+                                scope.launch {
+                                    runSuspendCatching { api.deleteAnnouncement(item.id) }
+                                        .onSuccess {
+                                            if (editingId == item.id) resetForm()
+                                            reload()
+                                        }
+                                        .onFailure { error = it.message }
+                                    busy = false
+                                }
+                            }
                         }
                     },
                 )
@@ -294,7 +292,7 @@ fun EmailTemplatesTabContent(api: AdminApi) {
             Column(Modifier.padding(horizontal = adaptiveContentHorizontalPadding)) { Hint(it, isError = true) }
         }
 
-        AdminRowsSection(strings.emailTemplatesTitle) {
+        AdminRowsSection(null) {
             if (!loaded && error == null) {
                 ItemTint { Text(strings.loading) }
             } else if (templates.isEmpty()) {

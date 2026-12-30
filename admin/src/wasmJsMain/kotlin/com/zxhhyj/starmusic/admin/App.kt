@@ -73,6 +73,7 @@ private fun AdminSession(
     var api by remember { mutableStateOf<AdminApi?>(null) }
     var restoring by remember { mutableStateOf(true) }
     var screen by remember { mutableStateOf(AdminScreen.Overview) }
+    var shortcut by remember { mutableStateOf<OverviewLink?>(null) }
     var showAccount by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -128,11 +129,11 @@ private fun AdminSession(
     val effectiveScreen = if (screen in visibleScreens) screen else AdminScreen.Users
 
     AdminShell(
-        screen = effectiveScreen,
+        screen = effectiveScreen.takeUnless { showAccount },
         screens = visibleScreens,
-        accountSelected = showAccount,
         onScreenChange = { selected ->
             if (selected in visibleScreens) {
+                shortcut = null
                 screen = selected
                 showAccount = false
             }
@@ -156,10 +157,15 @@ private fun AdminSession(
             AccountScreen(api = current, onBack = { showAccount = false })
         } else {
             when (effectiveScreen) {
-                AdminScreen.Overview -> OverviewScreen(current)
-                AdminScreen.Users -> UsersScreen(current)
+                AdminScreen.Overview -> OverviewScreen(current) { link ->
+                    shortcut = link
+                    screen = link.screen
+                }
+                AdminScreen.Users -> UsersScreen(current, expiring = shortcut == OverviewLink.Expiring)
                 AdminScreen.Plans -> PlansScreen(current)
-                AdminScreen.Content -> ContentScreen(current)
+                AdminScreen.Content -> ContentScreen(current, openPlays = shortcut == OverviewLink.Plays)
+                AdminScreen.Announcements -> AnnouncementsScreen(current)
+                AdminScreen.Maintenance -> MaintenanceScreen(current, shortcut)
                 AdminScreen.Security -> SecurityScreen(current)
                 AdminScreen.Admins -> AdminsScreen(current)
             }

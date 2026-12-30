@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,25 +22,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
 import com.zxhhyj.starmusic.admin.resources.Res
-import com.zxhhyj.starmusic.admin.resources.ic_material_translate
+import com.zxhhyj.starmusic.admin.resources.ic_material_keyboard_arrow_right
+import com.zxhhyj.starmusic.admin.resources.ic_security
 import com.zxhhyj.ui.basic.Button
+import com.zxhhyj.ui.basic.ButtonDefaults
 import com.zxhhyj.ui.basic.Card
 import com.zxhhyj.ui.basic.CircularProgressIndicator
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.basic.TextButton
-import com.zxhhyj.ui.basic.item.ItemDivider
 import com.zxhhyj.ui.theme.StarTheme
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.vectorResource
-import kotlin.coroutines.cancellation.CancellationException
 
-/**
- * 登录页：优先展示 Passkey 一键登录，下方保留精简的邮箱/密码表单，
- * TOTP 与自定义 API 地址折叠进“高级选项”，避免首屏塞满 4 个输入框。
- */
 @Composable
 fun LoginScreen(
     language: AdminLanguage,
@@ -45,172 +46,129 @@ fun LoginScreen(
     onLoggedIn: (AdminApi) -> Unit,
 ) {
     val strings = LocalAdminStrings.current
-    val passkeyAvailable = remember { isPasskeySupported() }
     var baseUrl by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var totpCode by remember { mutableStateOf("") }
-    var showAdvanced by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    Box(Modifier.fillMaxSize()) {
-        TextButton(
-            onClick = { onLanguageChange(language.opposite) },
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(StarTheme.spacing.lg),
-        ) {
-            Icon(
-                imageVector = vectorResource(Res.drawable.ic_material_translate),
-                contentDescription = strings.switchLanguageDescription,
-                tint = StarTheme.colors.primary,
-                modifier = Modifier.size(StarTheme.sizes.icon),
-            )
-            Spacer(Modifier.width(StarTheme.spacing.xs))
-            Text(language.toggleLabel, style = StarTheme.typography.caption)
+    val passkeyAvailable = remember { isPasskeySupported() }
+    var showCode by remember { mutableStateOf(false) }
+    var serverExpanded by remember { mutableStateOf(false) }
+    val canSubmit = !busy && email.isNotBlank() && password.isNotBlank()
+
+    fun login(passkey: Boolean = false) {
+        if (busy || (!passkey && !canSubmit)) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                val api = AdminApi(baseUrl.trim())
+                if (passkey) {
+                    api.passkeyLogin(email.trim().ifEmpty { null })
+                } else {
+                    api.login(email.trim(), password, totpCode)
+                }
+                onLoggedIn(api)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = when {
+                    e is AdminApiException && e.status == 401 &&
+                        e.message.contains("totp", ignoreCase = true) -> {
+                        showCode = true
+                        strings.loginTotpInvalid
+                    }
+                    e is AdminApiException && e.status == 401 -> strings.loginWrongCredentials
+                    e is AdminApiException && e.status == 403 -> strings.loginDisabled
+                    e is AdminApiException && e.status == 429 -> strings.loginTooManyAttempts
+                    else -> e.message ?: strings.loginFailed
+                }
+            } finally {
+                busy = false
+            }
         }
+    }
 
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .widthIn(max = 420.dp)
-                .fillMaxWidth()
-                .padding(StarTheme.spacing.lg),
-        ) {
-            Text(
-                text = strings.appName,
-                style = StarTheme.typography.pageTitle,
-                color = StarTheme.colors.primary,
-            )
-            Text(
-                text = strings.appSubtitle,
-                style = StarTheme.typography.caption,
-                color = StarTheme.colors.onSurfaceVariant,
-            )
-
-            Spacer(Modifier.size(StarTheme.spacing.lg))
-
-            Card(Modifier.fillMaxWidth()) {
+    Box(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(Modifier.widthIn(max = 432.dp).fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Brand()
+                Spacer(Modifier.weight(1f))
+                LanguageAction(language, onLanguageChange)
+            }
+            Spacer(Modifier.height(22.dp))
+            Card(Modifier.fillMaxWidth(), shape = StarTheme.shapes.navigationItem) {
                 Column(
-                    modifier = Modifier.padding(StarTheme.spacing.xxl),
-                    verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
+                    Modifier.padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text(
-                        text = strings.loginTitle,
-                        style = StarTheme.typography.sectionTitle,
+                    Text(strings.loginTitle, style = StarTheme.typography.sectionTitle)
+                    Hint(strings.loginSubtitle)
+                    LabeledField(strings.emailLabel, email, { email = it }, enabled = !busy)
+                    LabeledField(
+                        strings.passwordLabel, password, { password = it },
+                        isSecret = true, enabled = !busy, onSubmit = { login() },
                     )
-                    Text(
-                        text = strings.loginSubtitle,
-                        style = StarTheme.typography.caption,
-                        color = StarTheme.colors.onSurfaceVariant,
-                    )
-
+                    if (showCode) {
+                        LabeledField(
+                            strings.totpCodeLabel, totpCode, { totpCode = it.filter(Char::isDigit) },
+                            enabled = !busy, onSubmit = { login() },
+                        )
+                    }
+                    error?.let { Hint(it, isError = true) }
+                    Button(
+                        onClick = { login() }, enabled = canSubmit,
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(strings.loginAction, style = StarTheme.typography.bodyMedium)
+                    }
                     if (passkeyAvailable) {
                         Button(
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                busy = true
-                                error = null
-                                scope.launch {
-                                    try {
-                                        val api = AdminApi(baseUrl.ifBlank { "" })
-                                        api.passkeyLogin(email.trim().takeIf { it.isNotEmpty() })
-                                        onLoggedIn(api)
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        error = when {
-                                            e is AdminApiException && e.status == 403 -> strings.loginDisabled
-                                            e is AdminApiException && e.status == 429 -> strings.loginTooManyAttempts
-                                            else -> e.message ?: strings.loginFailed
-                                        }
-                                    } finally {
-                                        busy = false
-                                    }
-                                }
-                            },
+                            onClick = { login(passkey = true) }, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                backgroundColor = StarTheme.colors.selectedContainer, contentColor = accentText,
+                            ),
                         ) {
-                            Text(strings.passkeyLoginAction, style = StarTheme.typography.caption)
+                            AdminIcon(Res.drawable.ic_security)
+                            Spacer(Modifier.width(8.dp))
+                            Text(strings.passkeyLoginAction, style = StarTheme.typography.bodyMedium)
                         }
-                        ItemDivider()
-                        Text(
-                            text = strings.loginPasswordToggle,
-                            style = StarTheme.typography.micro,
-                            color = StarTheme.colors.onSurfaceVariant,
-                        )
                     }
-
-                    LabeledField(strings.emailLabel, email, { email = it })
-                    LabeledField(strings.passwordLabel, password, { password = it }, isSecret = true)
-
-                    if (showAdvanced) {
-                        LabeledField(
-                            label = strings.totpLabel,
-                            value = totpCode,
-                            onValueChange = { totpCode = it.filter { c -> c.isDigit() } },
-                        )
-                        LabeledField(
-                            label = strings.apiBaseLabel,
-                            value = baseUrl,
-                            onValueChange = { baseUrl = it },
-                            hint = AdminApi.LOCAL_BASE_URL,
-                        )
-                    }
-
-                    error?.let {
-                        Text(
-                            text = it,
-                            style = StarTheme.typography.caption,
-                            color = StarTheme.colors.error,
-                        )
-                    }
-
-                    Row(
+                    DividerLine()
+                    TextButton(
+                        onClick = {
+                            serverExpanded = !serverExpanded
+                            showCode = serverExpanded || totpCode.isNotBlank()
+                        },
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Button(
-                            enabled = !busy && email.isNotBlank() && password.isNotBlank(),
-                            onClick = {
-                                busy = true
-                                error = null
-                                scope.launch {
-                                    try {
-                                        val api = AdminApi(baseUrl.ifBlank { "" })
-                                        api.login(email.trim(), password, totpCode)
-                                        onLoggedIn(api)
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        error = when {
-                                            e is AdminApiException && e.status == 401 &&
-                                                e.message.contains("totp", ignoreCase = true) -> {
-                                                showAdvanced = true
-                                                strings.loginTotpInvalid
-                                            }
-                                            e is AdminApiException && e.status == 401 -> strings.loginWrongCredentials
-                                            e is AdminApiException && e.status == 403 -> strings.loginDisabled
-                                            e is AdminApiException && e.status == 429 -> strings.loginTooManyAttempts
-                                            else -> e.message ?: strings.loginFailed
-                                        }
-                                    } finally {
-                                        busy = false
-                                    }
-                                }
-                            },
-                        ) { Text(strings.loginAction, style = StarTheme.typography.caption) }
-                        if (busy) CircularProgressIndicator(Modifier.size(20.dp))
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { showAdvanced = !showAdvanced }) {
-                            Text(
-                                text = if (showAdvanced) strings.collapseAction else strings.loginAdvancedToggle,
-                                style = StarTheme.typography.micro,
-                            )
-                        }
+                        Text(
+                            baseUrl.ifBlank { strings.loginAdvancedToggle },
+                            modifier = Modifier.weight(1f),
+                            color = if (baseUrl.isBlank()) secondaryText else accentText,
+                            style = StarTheme.typography.label,
+                        )
+                        Icon(
+                            vectorResource(Res.drawable.ic_material_keyboard_arrow_right), null,
+                            Modifier.size(20.dp).rotate(if (serverExpanded) 90f else 0f), tint = secondaryText,
+                        )
+                    }
+                    if (serverExpanded) {
+                        LabeledField(
+                            strings.apiBaseLabel, baseUrl, { baseUrl = it },
+                            hint = AdminApi.LOCAL_BASE_URL, enabled = !busy, onSubmit = { login() },
+                        )
                     }
                 }
             }

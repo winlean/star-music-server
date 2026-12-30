@@ -1,15 +1,13 @@
 package com.zxhhyj.starmusic.admin
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,29 +18,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.zxhhyj.music.protocol.admin.AdminCreatePlanRequest
 import com.zxhhyj.music.protocol.admin.AdminPlanDto
-import com.zxhhyj.starmusic.admin.resources.Res
-import com.zxhhyj.starmusic.admin.resources.ic_material_refresh
 import com.zxhhyj.ui.basic.Button
-import com.zxhhyj.ui.basic.ButtonDefaults
-import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.basic.TextButton
 import com.zxhhyj.ui.basic.item.ItemDivider
 import com.zxhhyj.ui.theme.StarTheme
-import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.vectorResource
 
-/**
- * 套餐管理（精简版）：
- * - 默认以紧凑列表展示各档套餐（价格、空间、流量、状态），点击「编辑」展开编辑区
- * - 「新建套餐」默认折叠，点击按钮才展开，不再常驻占满上半屏
- */
 @Composable
 fun PlansScreen(api: AdminApi) {
     val strings = LocalAdminStrings.current
@@ -52,71 +38,44 @@ fun PlansScreen(api: AdminApi) {
     var showCreate by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    var loading by remember { mutableStateOf(true) }
+    val scroll = rememberScrollState()
 
     suspend fun reload() {
+        loading = true
         runSuspendCatching { api.plans() }
             .onSuccess {
                 plans = it.plans
                 enforced = it.deviceLimitEnforced
                 error = null
             }
-            .onFailure { error = it.message }
+            .onFailure { error = it.message ?: strings.loadFailed }
+        loading = false
     }
 
     LaunchedEffect(Unit) { reload() }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = adaptiveContentHorizontalPadding,
-                    vertical = StarTheme.spacing.md,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
-        ) {
-            Text(
-                text = strings.plansHint(enforced),
-                style = StarTheme.typography.caption,
-                color = StarTheme.colors.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
+        PageHeader(strings.navPlans, loading, onRefresh = { scope.launch { reload() } }) {
             if (api.canWrite) {
-                Button(
-                    onClick = {
-                        showCreate = !showCreate
-                        if (showCreate) editingCode = null
-                    },
-                ) {
-                    Text(
-                        if (showCreate) strings.collapseAction else strings.newPlanTitle,
-                        style = StarTheme.typography.caption,
-                    )
+                if (showCreate) {
+                    TextButton(onClick = { showCreate = false }) { Text(strings.cancelAction) }
+                } else {
+                    CreateAction(strings.newPlanTitle, !loading) {
+                        showCreate = true
+                        editingCode = null
+                        scope.launch { scroll.scrollTo(0) }
+                    }
                 }
             }
-            TextButton(onClick = { scope.launch { reload() } }) {
-                Icon(
-                    imageVector = vectorResource(Res.drawable.ic_material_refresh),
-                    contentDescription = null,
-                    tint = StarTheme.colors.primary,
-                    modifier = Modifier.size(StarTheme.sizes.icon),
-                )
-                Spacer(Modifier.width(StarTheme.spacing.xs))
-                Text(strings.refreshAction, style = StarTheme.typography.caption)
-            }
         }
-
-        error?.let {
-            Column(Modifier.padding(horizontal = adaptiveContentHorizontalPadding)) {
-                Hint(it, isError = true)
-            }
-        }
+        MessageLine(error, error = true)
+        if (!api.canWrite) MessageLine(strings.readOnlyHint)
 
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scroll),
         ) {
             if (api.canWrite && showCreate) {
                 NewPlanEditor(
@@ -129,37 +88,20 @@ fun PlansScreen(api: AdminApi) {
                 Spacer(Modifier.height(StarTheme.spacing.md))
             }
 
-            AdminRowsSection(strings.navPlans) {
+            if (!loading && error == null) MessageLine(strings.plansHint(enforced))
+            AdminRowsSection(null) {
+                if (plans.isEmpty() && error == null) ListMessage(if (loading) strings.loading else strings.noPlans)
+                val table = hasTableSpace
+                if (table && plans.isNotEmpty()) {
+                    PlanRow(null, true, api.canWrite)
+                    DividerLine()
+                }
                 plans.forEachIndexed { index, plan ->
                     val expanded = editingCode == plan.code
-                    ListRow(
-                        title = "${plan.name} (${plan.code})",
-                        subtitle = buildString {
-                            append(strings.pricePreview(plan.priceCents.toString()))
-                            append(" / ").append(plan.durationDays).append("d")
-                            append(" · ").append(formatBytes(plan.quotaBytes))
-                            append(" / ").append(formatBytes(plan.trafficBytes))
-                            append(" · ").append(plan.maxDevices).append(" dev")
-                        },
-                        detail = buildString {
-                            append(if (plan.active) strings.enabledLabel else strings.disabledLabel)
-                            if (plan.maxBitrate > 0) append(" · <= ${plan.maxBitrate / 1000}kbps")
-                            plan.huaweiProductId?.takeIf { it.isNotBlank() }?.let { append(" · IAP: $it") }
-                        },
-                        actions = {
-                            TextButton(
-                                onClick = {
-                                    editingCode = if (expanded) null else plan.code
-                                    if (!expanded) showCreate = false
-                                },
-                            ) {
-                                Text(
-                                    if (expanded) strings.collapseAction else strings.editAction,
-                                    style = StarTheme.typography.caption,
-                                )
-                            }
-                        },
-                    )
+                    PlanRow(plan, table, api.canWrite, expanded) {
+                        editingCode = if (expanded) null else plan.code
+                        if (!expanded) showCreate = false
+                    }
                     if (expanded) {
                         PlanEditor(
                             api = api,
@@ -184,6 +126,48 @@ fun PlansScreen(api: AdminApi) {
 }
 
 @Composable
+private fun PlanRow(
+    plan: AdminPlanDto?, table: Boolean, editable: Boolean,
+    expanded: Boolean = false, onEdit: () -> Unit = {},
+) {
+    val s = LocalAdminStrings.current
+    val price = plan?.let { "${s.yuan(formatYuan(it.priceCents))} / ${s.planDuration(it.durationDays)}" }
+    val bitrate = plan?.maxBitrate?.takeIf { it > 0 }?.let { "≤ ${it / 1000} kbps" }
+    val status = if (plan?.active == true) s.enabledLabel else s.disabledLabel
+    val action: @Composable () -> Unit = {
+        if (editable) {
+            if (plan == null) Spacer(Modifier.width(84.dp))
+            else TextButton(onClick = onEdit, modifier = Modifier.width(84.dp)) {
+                Text(if (expanded) s.collapseAction else s.editAction, style = StarTheme.typography.label)
+            }
+        }
+    }
+    if (table) {
+        TableRow {
+            val header = plan == null
+            TableCell(plan?.name ?: s.fieldName, 1.45f, header, plan?.let { listOfNotNull(it.code, it.huaweiProductId).joinToString(" · ") })
+            TableCell(price ?: s.planPrice, 1.25f, header)
+            TableCell(plan?.let { formatBytes(it.quotaBytes) } ?: s.fieldStorage, .82f, header)
+            TableCell(plan?.let { formatBytes(it.trafficBytes) } ?: s.monthlyTraffic, 1.04f, header, bitrate)
+            TableCell(plan?.maxDevices?.toString() ?: s.fieldDevices, .76f, header)
+            if (plan == null) TableCell(s.fieldStatus, .9f, true)
+            else Box(Modifier.weight(.9f)) { StatusLabel(status, plan.active) }
+            action()
+        }
+    } else if (plan != null) {
+        ListRow(
+            title = "${plan.name} (${plan.code})",
+            subtitle = "$price · $status",
+            detail = listOfNotNull(
+                "${s.fieldStorage} ${formatBytes(plan.quotaBytes)}",
+                "${s.monthlyTraffic} ${formatBytes(plan.trafficBytes)}",
+                "${s.fieldDevices} ${plan.maxDevices}", bitrate, plan.huaweiProductId,
+            ).joinToString(" · "),
+        ) { action() }
+    }
+}
+
+@Composable
 private fun NewPlanEditor(api: AdminApi, onCreated: () -> Unit) {
     val strings = LocalAdminStrings.current
     var code by remember { mutableStateOf("") }
@@ -204,36 +188,27 @@ private fun NewPlanEditor(api: AdminApi, onCreated: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     AdminSection(strings.newPlanTitle) {
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            LabeledField(strings.fieldCode, code, { code = it }, Modifier.width(120.dp))
-            LabeledField(strings.fieldName, name, { name = it }, Modifier.width(180.dp))
-            NumberField(strings.fieldPriceCents, price, { price = it }, 120.dp)
-            NumberField(strings.fieldDurationDays, durationDays, { durationDays = it }, 110.dp)
-            NumberField(strings.fieldQuotaGb, quotaGb, { quotaGb = it }, 110.dp)
-            NumberField(strings.fieldTrafficGb, trafficGb, { trafficGb = it }, 120.dp)
+        FormGrid(3, minWidth = 156.dp) { width ->
+            LabeledField(strings.fieldCode, code, { code = it }, Modifier.width(width))
+            LabeledField(strings.fieldName, name, { name = it }, Modifier.width(width))
+            NumberField(strings.fieldPriceCents, price, { price = it }, width)
+            NumberField(strings.fieldDurationDays, durationDays, { durationDays = it }, width)
+            NumberField(strings.fieldQuotaGb, quotaGb, { quotaGb = it }, width)
+            NumberField(strings.fieldTrafficGb, trafficGb, { trafficGb = it }, width)
         }
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            NumberField(strings.fieldDevices, devices, { devices = it }, 100.dp)
-            NumberField(strings.fieldBitrate, bitrate, { bitrate = it }, 120.dp)
-            NumberField(strings.fieldSortOrder, sortOrder, { sortOrder = it }, 100.dp)
-            LabeledField(strings.fieldHuaweiProductId, huaweiProductId, { huaweiProductId = it }, Modifier.width(180.dp))
-            LabeledField(strings.fieldHuaweiProductType, huaweiProductType, { huaweiProductType = it }, Modifier.width(150.dp))
+        FormGrid(3, minWidth = 156.dp) { width ->
+            NumberField(strings.fieldDevices, devices, { devices = it }, width)
+            NumberField(strings.fieldBitrate, bitrate, { bitrate = it }, width)
+            NumberField(strings.fieldSortOrder, sortOrder, { sortOrder = it }, width)
+            LabeledField(strings.fieldHuaweiProductId, huaweiProductId, { huaweiProductId = it }, Modifier.width(width))
+            LabeledField(strings.fieldHuaweiProductType, huaweiProductType, { huaweiProductType = it }, Modifier.width(width))
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.xl),
-        ) {
+        ActionRow {
             ToggleRow("${strings.allowStream} / ${strings.allowDownload}", allowMedia, onChange = { allowMedia = it })
             ToggleRow(strings.fieldActive, active, onChange = { active = it })
-            Spacer(Modifier.weight(1f))
+        }
+        Hint(strings.planHint)
+        ActionRow {
             Button(
                 enabled = !busy && code.isNotBlank() && name.isNotBlank(),
                 onClick = {
@@ -299,36 +274,26 @@ private fun PlanEditor(
             .padding(horizontal = StarTheme.spacing.lg, vertical = StarTheme.spacing.md),
         verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
     ) {
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            LabeledField(strings.fieldName, name, { name = it }, Modifier.width(180.dp))
-            NumberField(strings.fieldPriceCents, price, { price = it }, 120.dp)
-            NumberField(strings.fieldDurationDays, durationDays, { durationDays = it }, 110.dp)
-            NumberField(strings.fieldQuotaGb, quotaGb, { quotaGb = it }, 110.dp)
-            NumberField(strings.fieldTrafficGb, trafficGb, { trafficGb = it }, 120.dp)
+        FormGrid(3, minWidth = 156.dp) { width ->
+            LabeledField(strings.fieldName, name, { name = it }, Modifier.width(width))
+            NumberField(strings.fieldPriceCents, price, { price = it }, width)
+            NumberField(strings.fieldDurationDays, durationDays, { durationDays = it }, width)
+            NumberField(strings.fieldQuotaGb, quotaGb, { quotaGb = it }, width)
+            NumberField(strings.fieldTrafficGb, trafficGb, { trafficGb = it }, width)
         }
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            NumberField(strings.fieldDevices, devices, { devices = it }, 100.dp)
-            NumberField(strings.fieldBitrate, bitrate, { bitrate = it }, 120.dp)
-            NumberField(strings.fieldSortOrder, sortOrder, { sortOrder = it }, 100.dp)
-            LabeledField(strings.fieldHuaweiProductId, huaweiProductId, { huaweiProductId = it }, Modifier.width(180.dp))
-            LabeledField(strings.fieldHuaweiProductType, huaweiProductType, { huaweiProductType = it }, Modifier.width(150.dp))
+        FormGrid(3, minWidth = 156.dp) { width ->
+            NumberField(strings.fieldDevices, devices, { devices = it }, width)
+            NumberField(strings.fieldBitrate, bitrate, { bitrate = it }, width)
+            NumberField(strings.fieldSortOrder, sortOrder, { sortOrder = it }, width)
+            LabeledField(strings.fieldHuaweiProductId, huaweiProductId, { huaweiProductId = it }, Modifier.width(width))
+            LabeledField(strings.fieldHuaweiProductType, huaweiProductType, { huaweiProductType = it }, Modifier.width(width))
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.lg),
-        ) {
+        ActionRow {
             ToggleRow("${strings.allowStream} / ${strings.allowDownload}", allowMedia, onChange = { allowMedia = it }, enabled = api.canWrite)
             ToggleRow(strings.fieldActive, active, onChange = { active = it }, enabled = api.canWrite)
-            Spacer(Modifier.weight(1f))
+        }
+        Hint(strings.planHint)
+        ActionRow {
             Button(
                 enabled = !busy && api.canWrite,
                 onClick = {
@@ -358,20 +323,16 @@ private fun PlanEditor(
                     }
                 },
             ) { Text(strings.saveAction, style = StarTheme.typography.caption) }
-            TextButton(
-                enabled = !busy && api.canWrite,
-                colors = ButtonDefaults.textButtonColors(contentColor = StarTheme.colors.error),
-                onClick = {
-                    busy = true
-                    error = null
-                    scope.launch {
-                        runSuspendCatching { api.deletePlan(plan.code) }
-                            .onSuccess { onDeleted() }
-                            .onFailure { error = it.message }
-                        busy = false
-                    }
-                },
-            ) { Text(strings.deletePlanAction, style = StarTheme.typography.caption) }
+            DestructiveAction(strings.deletePlanAction, plan.name, !busy && api.canWrite) {
+                busy = true
+                error = null
+                scope.launch {
+                    runSuspendCatching { api.deletePlan(plan.code) }
+                        .onSuccess { onDeleted() }
+                        .onFailure { error = it.message }
+                    busy = false
+                }
+            }
         }
         error?.let { Hint(it, isError = true) }
     }

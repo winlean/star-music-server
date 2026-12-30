@@ -1,15 +1,12 @@
 package com.zxhhyj.starmusic.admin
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,23 +17,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.zxhhyj.music.protocol.admin.AdminAccountDto
-import com.zxhhyj.starmusic.admin.resources.Res
-import com.zxhhyj.starmusic.admin.resources.ic_material_refresh
 import com.zxhhyj.ui.basic.Button
-import com.zxhhyj.ui.basic.ButtonDefaults
-import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.basic.TextButton
 import com.zxhhyj.ui.basic.item.ItemDivider
 import com.zxhhyj.ui.basic.item.ItemTint
 import com.zxhhyj.ui.theme.StarTheme
-import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.vectorResource
 
 /** 管理员账号管理（仅 owner 可见）。 */
 @Composable
@@ -51,6 +41,7 @@ fun AdminsScreen(api: AdminApi) {
     var loaded by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    val scroll = rememberScrollState()
     suspend fun reload() {
         error = null
         runSuspendCatching { api.admins() }
@@ -64,50 +55,24 @@ fun AdminsScreen(api: AdminApi) {
     LaunchedEffect(Unit) { reload() }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = adaptiveContentHorizontalPadding,
-                    vertical = StarTheme.spacing.md,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
-        ) {
-            Spacer(Modifier.weight(1f))
-            Button(onClick = { showCreate = !showCreate }) {
-                Text(
-                    if (showCreate) strings.collapseAction else strings.newAdminTitle,
-                    style = StarTheme.typography.caption,
-                )
-            }
-            TextButton(enabled = !busy, onClick = { scope.launch { reload() } }) {
-                Icon(
-                    imageVector = vectorResource(Res.drawable.ic_material_refresh),
-                    contentDescription = null,
-                    tint = StarTheme.colors.primary,
-                    modifier = Modifier.size(StarTheme.sizes.icon),
-                )
-                Spacer(Modifier.width(StarTheme.spacing.xs))
-                Text(strings.refreshAction, style = StarTheme.typography.caption)
+        PageHeader(strings.navAdmins, busy, onRefresh = { scope.launch { reload() } }) {
+            if (showCreate) {
+                TextButton(enabled = !busy, onClick = { showCreate = false }) { Text(strings.cancelAction) }
+            } else {
+                CreateAction(strings.newAdminTitle, !busy) {
+                    selectedId = null
+                    showCreate = true
+                    scope.launch { scroll.scrollTo(0) }
+                }
             }
         }
-
-        error?.let {
-            Column(Modifier.padding(horizontal = adaptiveContentHorizontalPadding)) {
-                Hint(it, isError = true)
-            }
-        }
-        notice?.let {
-            Column(Modifier.padding(horizontal = adaptiveContentHorizontalPadding)) {
-                Hint(it)
-            }
-        }
+        MessageLine(error, error = true)
+        MessageLine(notice)
 
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scroll),
         ) {
             if (showCreate) {
                 NewAdminSection(
@@ -124,7 +89,7 @@ fun AdminsScreen(api: AdminApi) {
                 Spacer(Modifier.height(StarTheme.spacing.lg))
             }
 
-            AdminRowsSection(strings.adminsTitle) {
+            AdminRowsSection(null) {
                 if (!loaded && error == null) {
                     ItemTint { Text(strings.loading) }
                 } else if (admins.isEmpty()) {
@@ -146,32 +111,31 @@ fun AdminsScreen(api: AdminApi) {
                             TextButton(
                                 enabled = !busy,
                                 onClick = {
-                                    selectedId = admin.id
+                                    selectedId = if (selectedId == admin.id) null else admin.id
+                                    showCreate = false
                                     error = null
                                     notice = null
                                 },
-                            ) { Text(strings.editAction, style = StarTheme.typography.caption) }
+                            ) { Text(if (selectedId == admin.id) strings.collapseAction else strings.editAction, style = StarTheme.typography.caption) }
                         },
                     )
+                    if (selectedId == admin.id) androidx.compose.runtime.key(admin.id) {
+                        AdminDetailSection(
+                            api = api,
+                            admin = admin,
+                            onUpdated = { updated ->
+                                admins = admins.map { if (it.id == updated.id) updated else it }
+                            },
+                            onDeleted = {
+                                selectedId = null
+                                scope.launch { reload() }
+                            },
+                            onError = { error = it },
+                            onNotice = { notice = it },
+                        )
+                    }
                     if (index != admins.lastIndex) ItemDivider()
                 }
-            }
-
-            admins.firstOrNull { it.id == selectedId }?.let { selected ->
-                Spacer(Modifier.height(StarTheme.spacing.md))
-                AdminDetailSection(
-                    api = api,
-                    admin = selected,
-                    onUpdated = { updated ->
-                        admins = admins.map { if (it.id == updated.id) updated else it }
-                    },
-                    onDeleted = {
-                        selectedId = null
-                        scope.launch { reload() }
-                    },
-                    onError = { error = it },
-                    onNotice = { notice = it },
-                )
             }
 
             Spacer(Modifier.height(StarTheme.spacing.xl))
@@ -195,13 +159,11 @@ private fun NewAdminSection(
     val scope = rememberCoroutineScope()
 
     AdminSection(strings.newAdminTitle) {
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            LabeledField(strings.fieldEmail, email, { email = it }, Modifier.width(240.dp))
-            LabeledField(strings.passwordLabel, password, { password = it }, Modifier.width(200.dp), isSecret = true)
+        FormGrid(2) { width ->
+            LabeledField(strings.fieldEmail, email, { email = it }, Modifier.width(width))
+            LabeledField(strings.passwordLabel, password, { password = it }, Modifier.width(width), isSecret = true)
+        }
+        ActionRow {
             ChoiceChips(
                 options = listOf(
                     ROLE_ADMIN to strings.roleAdmin,
@@ -260,7 +222,11 @@ private fun AdminDetailSection(
         onError(error)
     }
 
-    AdminSection(strings.adminDetailTitle) {
+    Column(
+        Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CardHeading(strings.adminDetailTitle)
         InfoLine(strings.fieldId, admin.id)
         InfoLine(strings.fieldEmail, admin.email)
         InfoLine(strings.fieldRole, roleLabel(admin.role))
@@ -274,11 +240,7 @@ private fun AdminDetailSection(
         )
         InfoLine(strings.fieldCreatedAt, formatMillis(admin.createdAt))
 
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-            verticalAlignment = Alignment.Bottom,
-        ) {
+        ActionRow {
             ChoiceChips(
                 options = listOf(
                     ROLE_OWNER to strings.roleOwner,
@@ -303,52 +265,32 @@ private fun AdminDetailSection(
                     }
                 },
             ) { Text(strings.saveAction, style = StarTheme.typography.caption) }
-            Button(
-                enabled = !busy && api.canWrite,
-                colors = if (!admin.disabled) {
-                    ButtonDefaults.buttonColors(backgroundColor = StarTheme.colors.error)
-                } else {
-                    ButtonDefaults.buttonColors()
-                },
-                onClick = {
-                    busy = true
-                    error = null
-                    notice = null
-                    scope.launch {
-                        runSuspendCatching { api.updateAdmin(admin.id, null, !admin.disabled) }
-                            .onSuccess(onUpdated)
-                            .onFailure { fail(it) }
-                        busy = false
-                    }
-                },
-            ) {
-                Text(
-                    if (admin.disabled) strings.enableAccountAction else strings.disableAccountAction,
-                    style = StarTheme.typography.caption,
-                )
+            AccessAction(!admin.disabled, strings.disableAccountAction, strings.enableAccountAction,
+                admin.email, !busy && api.canWrite) {
+                busy = true
+                error = null
+                notice = null
+                scope.launch {
+                    runSuspendCatching { api.updateAdmin(admin.id, null, !admin.disabled) }
+                        .onSuccess(onUpdated)
+                        .onFailure { fail(it) }
+                    busy = false
+                }
             }
-            TextButton(
-                enabled = !busy && api.canWrite,
-                colors = ButtonDefaults.textButtonColors(contentColor = StarTheme.colors.error),
-                onClick = {
-                    busy = true
-                    error = null
-                    notice = null
-                    scope.launch {
-                        runSuspendCatching { api.deleteAdmin(admin.id) }
-                            .onSuccess { onDeleted() }
-                            .onFailure { fail(it) }
-                        busy = false
-                    }
-                },
-            ) { Text(strings.deleteAdminAction, style = StarTheme.typography.caption) }
+            DestructiveAction(strings.deleteAdminAction, admin.email, !busy && api.canWrite) {
+                busy = true
+                error = null
+                notice = null
+                scope.launch {
+                    runSuspendCatching { api.deleteAdmin(admin.id) }
+                        .onSuccess { onDeleted() }
+                        .onFailure { fail(it) }
+                    busy = false
+                }
+            }
         }
 
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-            verticalAlignment = Alignment.Bottom,
-        ) {
+        ActionRow {
             LabeledField(
                 label = strings.newPasswordLabel,
                 value = newPassword,

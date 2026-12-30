@@ -608,7 +608,9 @@ class AdminApi(baseUrl: String, initialToken: String? = null, initialExpiresAt: 
         val message = runCatching {
             json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.contentOrNull
         }.getOrNull()
-        return message?.takeIf { it.isNotBlank() } ?: text.ifBlank { status.description }
+        // 网关的 HTML 错误页或意外的 JSON 不应整段出现在表单上。
+        val detail = message ?: text.trim().takeUnless { it.startsWith("<") || it.startsWith("{") || it.startsWith("[") }
+        return detail?.takeIf { it.isNotBlank() }?.take(240) ?: "HTTP ${status.value} · ${status.description}"
     }
 
     private suspend inline fun <reified T> getJson(

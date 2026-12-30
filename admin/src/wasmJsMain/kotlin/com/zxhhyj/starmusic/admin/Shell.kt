@@ -1,88 +1,52 @@
 package com.zxhhyj.starmusic.admin
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import com.zxhhyj.starmusic.admin.resources.Res
-import com.zxhhyj.starmusic.admin.resources.ic_material_format_list_bulleted
-import com.zxhhyj.starmusic.admin.resources.ic_material_label
-import com.zxhhyj.starmusic.admin.resources.ic_material_person
-import com.zxhhyj.starmusic.admin.resources.ic_material_search
-import com.zxhhyj.starmusic.admin.resources.ic_material_translate
-import com.zxhhyj.starmusic.admin.resources.ic_security
-import com.zxhhyj.ui.basic.AppCenterTopBar
-import com.zxhhyj.ui.basic.HorizontalNavigationBar
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.zxhhyj.starmusic.admin.resources.*
 import com.zxhhyj.ui.basic.Icon
-import com.zxhhyj.ui.basic.LocalStarTopBarScrollBehavior
-import com.zxhhyj.ui.basic.NavigationItem
+import com.zxhhyj.ui.basic.IconButton
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.basic.TextButton
-import com.zxhhyj.ui.basic.rememberStarTopBarScrollBehavior
 import com.zxhhyj.ui.theme.LocalAppWindowSize
-import com.zxhhyj.ui.theme.LocalContentColor
 import com.zxhhyj.ui.theme.StarTheme
+import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
+import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.vectorResource
 
-/**
- * 精简后的 6 个一级页面：
- * - 公告与邮件模板收口进「内容」子标签
- * - 审计日志收口进「安全中心」子标签
- * 窄屏底部导航不再拥挤，信息层次更清晰。
- */
-enum class AdminScreen {
-    Overview,
-    Users,
-    Plans,
-    Content,
-    Security,
-    Admins,
+enum class AdminScreen(val icon: DrawableResource, val label: (AdminStrings) -> String) {
+    Overview(Res.drawable.ic_dashboard, { it.navOverview }),
+    Users(Res.drawable.ic_material_person, { it.navUsers }),
+    Plans(Res.drawable.ic_material_label, { it.navPlans }),
+    Content(Res.drawable.ic_material_library_music, { it.navContent }),
+    Announcements(Res.drawable.ic_campaign, { it.navAnnouncements }),
+    Maintenance(Res.drawable.ic_material_miscellaneous_services, { it.opsTitle }),
+    Security(Res.drawable.ic_security, { it.navSecurity }),
+    Admins(Res.drawable.ic_shield, { it.navAdmins }),
 }
 
-@Composable
-internal fun AdminScreen.label(strings: AdminStrings): String = when (this) {
-    AdminScreen.Overview -> strings.navOverview
-    AdminScreen.Users -> strings.navUsers
-    AdminScreen.Plans -> strings.navPlans
-    AdminScreen.Content -> strings.navContent
-    AdminScreen.Security -> strings.navSecurity
-    AdminScreen.Admins -> strings.navAdmins
-}
-
-@Composable
-internal fun AdminScreen.icon(): ImageVector = when (this) {
-    AdminScreen.Overview -> vectorResource(Res.drawable.ic_material_format_list_bulleted)
-    AdminScreen.Users -> vectorResource(Res.drawable.ic_material_person)
-    AdminScreen.Plans -> vectorResource(Res.drawable.ic_material_label)
-    AdminScreen.Content -> vectorResource(Res.drawable.ic_material_search)
-    AdminScreen.Security -> vectorResource(Res.drawable.ic_security)
-    AdminScreen.Admins -> vectorResource(Res.drawable.ic_material_person)
-}
+private val LocalOpenMenu = compositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
 fun AdminShell(
-    screen: AdminScreen,
+    screen: AdminScreen?,
     screens: List<AdminScreen>,
-    accountSelected: Boolean = false,
     onScreenChange: (AdminScreen) -> Unit,
     email: String,
     role: String,
@@ -92,262 +56,189 @@ fun AdminShell(
     onSignOut: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val topBarScrollBehavior = rememberStarTopBarScrollBehavior()
-    CompositionLocalProvider(LocalStarTopBarScrollBehavior provides topBarScrollBehavior) {
-        AdminShellLayout(
-            screen = screen,
-            screens = screens,
-            accountSelected = accountSelected,
-            onScreenChange = onScreenChange,
-            email = email,
-            role = role,
-            language = language,
+    val wide = LocalAppWindowSize.current.isExpanded
+    var menuOpen by remember(wide) { mutableStateOf(false) }
+    val sidebar: @Composable () -> Unit = {
+        AdminSidebar(
+            screen, screens, email, role, language,
+            onScreenChange = { menuOpen = false; onScreenChange(it) },
+            onAccount = { menuOpen = false; onAccount() },
+            onSignOut = { menuOpen = false; onSignOut() },
             onLanguageChange = onLanguageChange,
-            onAccount = onAccount,
-            onSignOut = onSignOut,
-            content = content,
+            onClose = if (wide) null else ({ menuOpen = false }),
         )
+    }
+
+    // 保持内容在同一个组合位置，跨断点调整窗口时不丢筛选和编辑状态。
+    Row(Modifier.fillMaxSize()) {
+        if (wide) sidebar()
+        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.widthIn(max = StarTheme.layout.contentMaxWidth).fillMaxSize()) {
+                val openMenu: (() -> Unit)? = if (wide) null else ({ menuOpen = true })
+                CompositionLocalProvider(LocalOpenMenu provides openMenu, content = content)
+            }
+        }
+    }
+    if (menuOpen) {
+        Dialog(
+            onDismissRequest = { menuOpen = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Row(Modifier.fillMaxSize()) {
+                sidebar()
+                Spacer(Modifier.weight(1f).fillMaxHeight().clickable { menuOpen = false })
+            }
+        }
     }
 }
 
 @Composable
-private fun AdminShellLayout(
-    screen: AdminScreen,
-    screens: List<AdminScreen>,
-    accountSelected: Boolean,
-    onScreenChange: (AdminScreen) -> Unit,
-    email: String,
-    role: String,
-    language: AdminLanguage,
-    onLanguageChange: (AdminLanguage) -> Unit,
-    onAccount: () -> Unit,
-    onSignOut: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    val strings = LocalAdminStrings.current
-    val currentTitle = if (accountSelected) strings.accountTitle else screen.label(strings)
-    if (LocalAppWindowSize.current.isCompact) {
-        Column(Modifier.fillMaxSize()) {
-            AppCenterTopBar(
-                title = { Text(currentTitle) },
-                trailingActions = {
-                    TextButton(onClick = onAccount) {
-                        Text(strings.accountAction, style = StarTheme.typography.caption)
-                    }
-                    LanguageAction(language, onLanguageChange)
-                    TextButton(onClick = onSignOut) {
-                        Text(strings.signOut, style = StarTheme.typography.caption)
-                    }
-                },
-            )
-            Box(Modifier.weight(1f)) { content() }
-            HorizontalNavigationBar {
-                screens.forEach { entry ->
-                    NavigationItem(
-                        selected = !accountSelected && entry == screen,
-                        onClick = { onScreenChange(entry) },
-                        icon = {
-                            Icon(
-                                imageVector = entry.icon(),
-                                contentDescription = null,
-                                tint = LocalContentColor.current,
-                                modifier = Modifier.size(StarTheme.sizes.navigationIcon),
-                            )
-                        },
-                        label = { Text(entry.label(strings)) },
-                    )
-                }
-            }
-        }
-    } else {
-        Row(Modifier.fillMaxSize()) {
-            AdminSidebar(
-                screen = screen,
-                screens = screens,
-                accountSelected = accountSelected,
-                onScreenChange = onScreenChange,
-                email = email,
-                role = role,
-                language = language,
-                onLanguageChange = onLanguageChange,
-                onAccount = onAccount,
-                onSignOut = onSignOut,
-            )
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                AppCenterTopBar(title = { Text(currentTitle) })
-                Box(Modifier.weight(1f)) { content() }
-            }
+internal fun Brand() {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            vectorResource(Res.drawable.ic_app_logo), null,
+            Modifier.size(StarTheme.sizes.brand).clip(StarTheme.shapes.brand),
+            tint = Color.Unspecified,
+        )
+        Spacer(Modifier.width(StarTheme.spacing.md))
+        Column {
+            Text(LocalAdminStrings.current.appName, style = StarTheme.typography.brand)
+            Text(LocalAdminStrings.current.appSubtitle, style = StarTheme.typography.micro, color = secondaryText)
         }
     }
 }
 
 @Composable
 private fun AdminSidebar(
-    screen: AdminScreen,
+    screen: AdminScreen?,
     screens: List<AdminScreen>,
-    accountSelected: Boolean,
-    onScreenChange: (AdminScreen) -> Unit,
     email: String,
     role: String,
     language: AdminLanguage,
+    onScreenChange: (AdminScreen) -> Unit,
     onLanguageChange: (AdminLanguage) -> Unit,
     onAccount: () -> Unit,
     onSignOut: () -> Unit,
+    onClose: (() -> Unit)?,
 ) {
     val strings = LocalAdminStrings.current
+    val colors = StarTheme.colors
     Column(
-        modifier = Modifier
-            .width(StarTheme.layout.sidebarWidth)
-            .fillMaxHeight()
-            .background(StarTheme.colors.surface)
-            .padding(vertical = StarTheme.spacing.md),
+        Modifier.width(StarTheme.layout.sidebarWidth).fillMaxHeight().background(colors.surface)
+            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 20.dp),
     ) {
-        Column(Modifier.padding(horizontal = StarTheme.spacing.lg)) {
-            Text(
-                text = strings.appName,
-                style = StarTheme.typography.brand,
-                color = StarTheme.colors.primary,
-            )
-            Text(
-                text = strings.appSubtitle,
-                style = StarTheme.typography.micro,
-                color = StarTheme.colors.onSurfaceVariant,
-            )
-        }
-
-        Spacer(Modifier.height(StarTheme.spacing.xl))
-        Column(
-            modifier = Modifier.padding(horizontal = StarTheme.spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.xxs),
-        ) {
-            screens.forEach { entry ->
-                SidebarItem(
-                    selected = !accountSelected && entry == screen,
-                    icon = entry.icon(),
-                    label = entry.label(strings),
-                    onClick = { onScreenChange(entry) },
-                )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Brand()
+            Spacer(Modifier.weight(1f))
+            if (onClose != null) IconButton(onClick = onClose) {
+                AdminIcon(Res.drawable.ic_material_clear, strings.closeAction)
             }
         }
-
+        Spacer(Modifier.height(24.dp))
+        screens.forEach { entry ->
+            if (entry == AdminScreen.Users || entry == AdminScreen.Maintenance) {
+                Text(
+                    if (entry == AdminScreen.Users) strings.operationsGroup else strings.systemGroup,
+                    modifier = Modifier.padding(start = 12.dp, top = 22.dp, bottom = 8.dp),
+                    color = secondaryText,
+                    style = StarTheme.typography.labelStrong,
+                )
+            }
+            val selected = entry == screen
+            Row(
+                modifier = Modifier.fillMaxWidth().height(StarTheme.sizes.sidebarItemHeight)
+                    .clip(StarTheme.shapes.navigationItem)
+                    .background(if (selected) colors.selectedContainer else Color.Transparent)
+                    .selectable(selected, role = Role.Tab) { onScreenChange(entry) }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AdminIcon(entry.icon, tint = if (selected) accentText else secondaryText)
+                Text(
+                    entry.label(strings),
+                    style = StarTheme.typography.bodySmall.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+                    color = if (selected) accentText else colors.onSurface,
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+        }
+        Spacer(Modifier.height(24.dp))
         Spacer(Modifier.weight(1f))
-
-        Column(
-            modifier = Modifier.padding(horizontal = StarTheme.spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.xxs),
+        DividerLine()
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(StarTheme.shapes.navigationItem)
+                .background(if (screen == null) colors.selectedContainer else Color.Transparent)
+                .clickable(role = Role.Button, onClickLabel = strings.accountTitle, onClick = onAccount)
+                .padding(horizontal = 6.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = "$email · ${roleLabel(role)}",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = StarTheme.spacing.md, vertical = StarTheme.spacing.sm),
-                style = StarTheme.typography.micro,
-                color = StarTheme.colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            SidebarAction(strings.accountTitle, onAccount, selected = accountSelected)
-            LanguageRow(language, onLanguageChange)
-            SidebarAction(strings.signOut, onSignOut)
+            InitialAvatar(email)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("${strings.accountAction} · ${roleLabel(role)}", style = StarTheme.typography.labelStrong)
+                Text(email, style = StarTheme.typography.caption, color = secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            AdminIcon(Res.drawable.ic_material_keyboard_arrow_right, strings.accountTitle, tint = secondaryText)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            LanguageAction(language, onLanguageChange)
+            TextButton(onClick = onSignOut) {
+                AdminIcon(Res.drawable.ic_logout, tint = secondaryText)
+                Spacer(Modifier.width(6.dp))
+                Text(strings.signOut, style = StarTheme.typography.caption, color = secondaryText)
+            }
         }
     }
 }
 
 @Composable
-private fun SidebarItem(
-    selected: Boolean,
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(StarTheme.sizes.sidebarItemHeight)
-            .clip(StarTheme.shapes.navigationItem)
-            .background(if (selected) StarTheme.colors.selectedContainer else StarTheme.colors.surface)
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = StarTheme.spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (selected) StarTheme.colors.primary else StarTheme.colors.onSurfaceVariant,
-            modifier = Modifier.size(StarTheme.sizes.navigationIcon),
-        )
-        Spacer(Modifier.width(StarTheme.spacing.md))
-        Text(
-            text = label,
-            color = if (selected) StarTheme.colors.primary else StarTheme.colors.onSurface,
-            style = StarTheme.typography.bodySmall.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+internal fun LanguageAction(language: AdminLanguage, onLanguageChange: (AdminLanguage) -> Unit) {
+    TextButton(onClick = { onLanguageChange(language.opposite) }) {
+        AdminIcon(Res.drawable.ic_material_translate, LocalAdminStrings.current.switchLanguageDescription, secondaryText)
+        Spacer(Modifier.width(6.dp))
+        Text(language.toggleLabel, style = StarTheme.typography.caption, color = secondaryText)
     }
 }
 
 @Composable
-private fun LanguageRow(language: AdminLanguage, onLanguageChange: (AdminLanguage) -> Unit) {
-    SidebarAction(
-        label = language.toggleLabel,
-        onClick = { onLanguageChange(language.opposite) },
-        leading = {
-            Icon(
-                imageVector = vectorResource(Res.drawable.ic_material_translate),
-                contentDescription = null,
-                tint = StarTheme.colors.onSurfaceVariant,
-                modifier = Modifier.size(StarTheme.sizes.navigationIcon),
-            )
-        },
-    )
-}
-
-@Composable
-private fun SidebarAction(
-    label: String,
-    onClick: () -> Unit,
-    selected: Boolean = false,
-    leading: (@Composable () -> Unit)? = null,
+internal fun PageHeader(
+    title: String,
+    busy: Boolean = false,
+    onRefresh: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val strings = LocalAdminStrings.current
+    val compact = LocalAppWindowSize.current.isCompact
+    val menu = LocalOpenMenu.current
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(StarTheme.sizes.sidebarItemHeight)
-            .clip(StarTheme.shapes.navigationItem)
-            .background(if (selected) StarTheme.colors.selectedContainer else StarTheme.colors.surface)
-            .selectable(selected = selected, role = Role.Button, onClick = onClick)
-            .padding(horizontal = StarTheme.spacing.md),
+        Modifier.fillMaxWidth().padding(horizontal = adaptiveContentHorizontalPadding)
+            .padding(top = if (compact) 10.dp else 26.dp, bottom = if (compact) 12.dp else 20.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(StarTheme.sizes.navigationIcon)) { leading?.invoke() }
-        Spacer(Modifier.width(StarTheme.spacing.md))
+        if (menu != null) IconButton(onClick = menu) {
+            AdminIcon(Res.drawable.ic_menu, strings.openMenu)
+        }
         Text(
-            text = label,
-            color = if (selected) StarTheme.colors.primary else StarTheme.colors.onSurface,
-            style = StarTheme.typography.bodySmall.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            title, Modifier.weight(1f).semantics { heading() },
+            style = if (compact) StarTheme.typography.pageTitleCompact.copy(fontWeight = FontWeight.SemiBold)
+                else StarTheme.typography.pageTitle,
         )
-    }
-}
-
-@Composable
-private fun LanguageAction(language: AdminLanguage, onLanguageChange: (AdminLanguage) -> Unit) {
-    TextButton(
-        onClick = { onLanguageChange(language.opposite) },
-    ) {
-        Icon(
-            imageVector = vectorResource(Res.drawable.ic_material_translate),
-            contentDescription = null,
-            tint = StarTheme.colors.primary,
-            modifier = Modifier.size(StarTheme.sizes.icon),
-        )
-        Spacer(Modifier.width(StarTheme.spacing.xs))
-        Text(language.toggleLabel, style = StarTheme.typography.caption)
+        if (onRefresh != null) {
+            if (compact) {
+                IconButton(onClick = onRefresh, enabled = !busy) {
+                    AdminIcon(Res.drawable.ic_material_refresh, strings.refreshAction, if (busy) secondaryText else accentText)
+                }
+            } else {
+                TextButton(onClick = onRefresh, enabled = !busy) {
+                    AdminIcon(Res.drawable.ic_material_refresh)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (busy) strings.loading else strings.refreshAction, style = StarTheme.typography.label)
+                }
+            }
+        }
+        actions()
     }
 }

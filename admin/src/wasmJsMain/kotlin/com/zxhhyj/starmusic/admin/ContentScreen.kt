@@ -1,14 +1,13 @@
 package com.zxhhyj.starmusic.admin
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -27,59 +26,31 @@ import com.zxhhyj.music.protocol.admin.AdminPlayEventDto
 import com.zxhhyj.music.protocol.admin.AdminPlaylistDto
 import com.zxhhyj.music.protocol.admin.AdminTrackDto
 import com.zxhhyj.starmusic.admin.resources.Res
-import com.zxhhyj.starmusic.admin.resources.ic_material_refresh
+import com.zxhhyj.starmusic.admin.resources.ic_material_album
 import com.zxhhyj.ui.basic.Button
-import com.zxhhyj.ui.basic.ButtonDefaults
-import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.basic.TextButton
 import com.zxhhyj.ui.basic.item.ItemDivider
 import com.zxhhyj.ui.basic.item.ItemTint
 import com.zxhhyj.ui.theme.StarTheme
-import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
-import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.vectorResource
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.launch
 
-private enum class ContentTab { Tracks, Playlists, Plays, Announcements, Templates }
+private enum class ContentTab { Tracks, Playlists, Plays }
 
-/**
- * 内容与运营页（精简版）：
- * 将原本纵向堆叠的曲目、歌单、播放记录以及公告、邮件模板收口为 5 个按需加载的子标签，
- * 每次只请求当前选中的标签数据，彻底消除超长滚动页面与重复提示。
- */
 @Composable
-fun ContentScreen(api: AdminApi) {
+fun ContentScreen(api: AdminApi, openPlays: Boolean = false) {
     val strings = LocalAdminStrings.current
-    var activeTab by remember { mutableStateOf(ContentTab.Tracks) }
-
+    var tab by remember { mutableStateOf(if (openPlays) ContentTab.Plays else ContentTab.Tracks) }
     Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = adaptiveContentHorizontalPadding, vertical = StarTheme.spacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ChoiceChips(
-                options = listOf(
-                    ContentTab.Tracks.name to strings.tracksTitle,
-                    ContentTab.Playlists.name to strings.playlistsTitle,
-                    ContentTab.Plays.name to strings.playsTitle,
-                    ContentTab.Announcements.name to strings.announcementsTitle,
-                    ContentTab.Templates.name to strings.emailTemplatesTitle,
-                ),
-                selected = activeTab.name,
-                onSelect = { name -> activeTab = ContentTab.valueOf(name) },
-            )
-        }
-
-        when (activeTab) {
+        PageHeader(strings.navContent)
+        AdminTabs(listOf(strings.tracksTitle, strings.playlistsTitle, strings.playsTitle), tab.ordinal,
+            onSelect = { tab = ContentTab.entries[it] })
+        if (!api.canWrite) MessageLine(strings.readOnlyHint)
+        when (tab) {
             ContentTab.Tracks -> TracksTab(api)
             ContentTab.Playlists -> PlaylistsTab(api)
             ContentTab.Plays -> PlaysTab(api)
-            ContentTab.Announcements -> AnnouncementsTabContent(api)
-            ContentTab.Templates -> EmailTemplatesTabContent(api)
         }
     }
 }
@@ -97,18 +68,24 @@ private fun TracksTab(api: AdminApi) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    var appliedDeleted by remember { mutableStateOf(false) }
+    var applied by remember { mutableStateOf("" to "") }
     suspend fun load(reset: Boolean) {
+        val deleted = if (reset) includeDeleted else appliedDeleted
+        val request = if (reset) query to userId else applied
         busy = true
         error = null
         try {
             val page = api.tracks(
-                query = query,
-                userId = userId,
-                includeDeleted = includeDeleted,
+                query = request.first,
+                userId = request.second,
+                includeDeleted = deleted,
                 limit = 50,
                 offset = if (reset) 0 else tracks.size,
             )
             tracks = if (reset) page.tracks else tracks + page.tracks
+            appliedDeleted = deleted
+            applied = request
             total = page.total
             loaded = true
         } catch (e: CancellationException) {
@@ -123,7 +100,7 @@ private fun TracksTab(api: AdminApi) {
     LaunchedEffect(Unit) { load(true) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        AdminSection(strings.tracksTitle) {
+        AdminSection(null) {
             FilterRow(
                 query = query,
                 onQueryChange = { query = it },
@@ -131,66 +108,36 @@ private fun TracksTab(api: AdminApi) {
                 onUserIdChange = { userId = it },
                 onSearch = { scope.launch { load(true) } },
                 busy = busy,
+                onReset = { includeDeleted = false },
                 extra = {
                     ToggleRow(strings.includeDeletedLabel, includeDeleted, onChange = { includeDeleted = it })
                 },
             )
-            Text(
-                text = strings.totalItems(total),
-                style = StarTheme.typography.micro,
-                color = StarTheme.colors.onSurfaceVariant,
-            )
             error?.let { Hint(it, isError = true) }
         }
-        AdminRowsSection(null) {
+        AdminRowsSection(if (loaded) strings.totalItems(total) else null) {
             if (!loaded && error == null) {
                 ItemTint { Text(strings.loading) }
             } else if (tracks.isEmpty()) {
                 ItemTint { Text(strings.noTracks) }
             }
+            val table = hasTableSpace
+            if (table && tracks.isNotEmpty()) {
+                TrackRow(null, true, api.canWrite)
+                DividerLine()
+            }
             tracks.forEachIndexed { index, track ->
-                ListRow(
-                    title = track.title?.takeIf { it.isNotBlank() } ?: track.id,
-                    subtitle = "${track.artist ?: "-"} · ${track.album ?: "-"} · ${track.userEmail}",
-                    detail = strings.trackDetail(
-                        track.userId,
-                        formatBytes(track.sizeBytes),
-                        formatMillis(track.createdAt),
-                    ) + if (track.deletedAt != null) " · ${strings.deletedLabel}" else "",
-                    actions = {
-                        if (track.deletedAt != null) {
-                            TextButton(
-                                enabled = !busy && api.canWrite,
-                                onClick = {
-                                    busy = true
-                                    error = null
-                                    scope.launch {
-                                        runSuspendCatching { api.restoreTrack(track.id) }
-                                            .onSuccess { load(true) }
-                                            .onFailure { error = it.message }
-                                        busy = false
-                                    }
-                                },
-                            ) { Text(strings.restoreAction, style = StarTheme.typography.caption) }
-                        } else {
-                            TextButton(
-                                enabled = !busy && api.canWrite,
-                                colors = ButtonDefaults.textButtonColors(contentColor = StarTheme.colors.error),
-                                onClick = {
-                                    busy = true
-                                    error = null
-                                    scope.launch {
-                                        runSuspendCatching { api.deleteTrack(track.id) }
-                                            .onSuccess { load(true) }
-                                            .onFailure { error = it.message }
-                                        busy = false
-                                    }
-                                },
-                            ) { Text(strings.takedownAction, style = StarTheme.typography.caption) }
-                        }
-                    },
-                )
-                if (index != tracks.lastIndex) ItemDivider()
+                TrackRow(track, table, api.canWrite, busy) {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        runSuspendCatching {
+                            if (track.deletedAt == null) api.deleteTrack(track.id) else api.restoreTrack(track.id)
+                        }.onSuccess { load(true) }.onFailure { error = it.message }
+                        busy = false
+                    }
+                }
+                if (index != tracks.lastIndex) DividerLine()
             }
         }
         if (tracks.isNotEmpty() && tracks.size < total) {
@@ -201,6 +148,49 @@ private fun TracksTab(api: AdminApi) {
             }
         }
         Spacer(Modifier.height(StarTheme.spacing.xl))
+    }
+}
+
+@Composable
+private fun TrackRow(
+    track: AdminTrackDto?, table: Boolean, editable: Boolean,
+    busy: Boolean = false, onToggle: () -> Unit = {},
+) {
+    val s = LocalAdminStrings.current
+    val title = track?.title?.takeIf { it.isNotBlank() } ?: track?.id
+    val artist = track?.let { "${it.artist ?: "-"} · ${it.album ?: "-"}" }
+    val deleted = if (track?.deletedAt != null) s.deletedLabel else null
+    val action: @Composable () -> Unit = {
+        if (editable) {
+            Box(Modifier.width(if (table) 96.dp else 76.dp), contentAlignment = Alignment.CenterEnd) {
+                if (track != null) {
+                    if (track.deletedAt != null) {
+                        TextButton(enabled = !busy, onClick = onToggle) { Text(s.restoreAction, style = StarTheme.typography.caption) }
+                    } else {
+                        DestructiveAction(s.takedownAction, title ?: track.id, !busy, onToggle)
+                    }
+                }
+            }
+        }
+    }
+    if (table) {
+        TableRow {
+            val header = track == null
+            if (track == null) Spacer(Modifier.width(30.dp))
+            else AdminIcon(Res.drawable.ic_material_album, tint = secondaryText, size = 30.dp)
+            TableCell(title ?: s.tracksTitle, 1.6f, header, artist)
+            TableCell(track?.userEmail ?: s.fieldEmail, 1.55f, header, track?.userId)
+            TableCell(track?.let { formatBytes(it.sizeBytes) } ?: s.fileSize, .65f, header, deleted)
+            TableCell(track?.let { formatMillis(it.createdAt) } ?: s.fieldCreatedAt, 1.1f, header)
+            action()
+        }
+    } else if (track != null) {
+        ListRow(
+            title = title ?: track.id,
+            subtitle = "$artist · ${track.userEmail}",
+            detail = s.trackDetail(track.userId, formatBytes(track.sizeBytes), formatMillis(track.createdAt)) +
+                if (deleted != null) " · $deleted" else "",
+        ) { action() }
     }
 }
 
@@ -216,12 +206,15 @@ private fun PlaylistsTab(api: AdminApi) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    var applied by remember { mutableStateOf("" to "") }
     suspend fun load(reset: Boolean) {
+        val request = if (reset) query to userId else applied
         busy = true
         error = null
         try {
-            val page = api.playlists(query = query, userId = userId, limit = 50, offset = if (reset) 0 else playlists.size)
+            val page = api.playlists(query = request.first, userId = request.second, limit = 50, offset = if (reset) 0 else playlists.size)
             playlists = if (reset) page.playlists else playlists + page.playlists
+            applied = request
             total = page.total
             loaded = true
         } catch (e: CancellationException) {
@@ -236,12 +229,11 @@ private fun PlaylistsTab(api: AdminApi) {
     LaunchedEffect(Unit) { load(true) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        AdminSection(strings.playlistsTitle) {
+        AdminSection(null) {
             FilterRow(query, { query = it }, userId, { userId = it }, { scope.launch { load(true) } }, busy)
-            Text(strings.totalItems(total), style = StarTheme.typography.micro, color = StarTheme.colors.onSurfaceVariant)
             error?.let { Hint(it, isError = true) }
         }
-        AdminRowsSection(null) {
+        AdminRowsSection(if (loaded) strings.totalItems(total) else null) {
             if (!loaded && error == null) {
                 ItemTint { Text(strings.loading) }
             } else if (playlists.isEmpty()) {
@@ -279,12 +271,15 @@ private fun PlaysTab(api: AdminApi) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    var applied by remember { mutableStateOf("" to "") }
     suspend fun load(reset: Boolean) {
+        val request = if (reset) query to userId else applied
         busy = true
         error = null
         try {
-            val page = api.plays(query = query, userId = userId, limit = 50, offset = if (reset) 0 else plays.size)
+            val page = api.plays(query = request.first, userId = request.second, limit = 50, offset = if (reset) 0 else plays.size)
             plays = if (reset) page.events else plays + page.events
+            applied = request
             total = page.total
             loaded = true
         } catch (e: CancellationException) {
@@ -299,12 +294,11 @@ private fun PlaysTab(api: AdminApi) {
     LaunchedEffect(Unit) { load(true) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        AdminSection(strings.playsTitle) {
+        AdminSection(null) {
             FilterRow(query, { query = it }, userId, { userId = it }, { scope.launch { load(true) } }, busy)
-            Text(strings.totalItems(total), style = StarTheme.typography.micro, color = StarTheme.colors.onSurfaceVariant)
             error?.let { Hint(it, isError = true) }
         }
-        AdminRowsSection(null) {
+        AdminRowsSection(if (loaded) strings.totalItems(total) else null) {
             if (!loaded && error == null) {
                 ItemTint { Text(strings.loading) }
             } else if (plays.isEmpty()) {
@@ -340,30 +334,24 @@ private fun FilterRow(
     onSearch: () -> Unit,
     busy: Boolean,
     extra: (@Composable () -> Unit)? = null,
+    onReset: () -> Unit = {},
 ) {
     val strings = LocalAdminStrings.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        LabeledField(strings.keywordLabel, query, onQueryChange, Modifier.width(200.dp))
-        LabeledField(strings.userIdLabel, userId, onUserIdChange, Modifier.width(240.dp))
-        extra?.invoke()
+    val submit = { if (!busy) onSearch() }
+    FormGrid(2, minWidth = 150.dp) { width ->
+        LabeledField(strings.keywordLabel, query, onQueryChange, Modifier.width(width), onSubmit = submit)
+        LabeledField(strings.userIdLabel, userId, onUserIdChange, Modifier.width(width), onSubmit = submit)
+    }
+    ActionRow {
         Button(enabled = !busy, onClick = onSearch) {
-            Text(strings.searchAction, style = StarTheme.typography.caption)
+            Text(strings.searchAction, style = StarTheme.typography.label)
         }
-        TextButton(enabled = !busy, onClick = onSearch) {
-            Icon(
-                imageVector = vectorResource(Res.drawable.ic_material_refresh),
-                contentDescription = null,
-                tint = StarTheme.colors.primary,
-                modifier = Modifier.size(StarTheme.sizes.icon),
-            )
-            Spacer(Modifier.width(StarTheme.spacing.xs))
-            Text(strings.refreshAction, style = StarTheme.typography.caption)
-        }
+        TextButton(enabled = !busy, onClick = {
+            onQueryChange("")
+            onUserIdChange("")
+            onReset()
+            onSearch()
+        }) { Text(strings.resetAction, style = StarTheme.typography.label) }
+        extra?.invoke()
     }
 }

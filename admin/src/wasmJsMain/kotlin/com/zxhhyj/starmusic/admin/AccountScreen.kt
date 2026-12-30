@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -62,17 +63,8 @@ fun AccountScreen(api: AdminApi, onBack: () -> Unit) {
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = adaptiveContentHorizontalPadding,
-                    vertical = StarTheme.spacing.sm,
-                ),
-        ) {
-            TextButton(onClick = onBack) {
-                Text(strings.backAction, style = StarTheme.typography.caption)
-            }
+        PageHeader(strings.accountTitle) {
+            TextButton(onClick = onBack) { Text(strings.backAction, style = StarTheme.typography.label) }
         }
 
         notice?.let {
@@ -92,7 +84,7 @@ fun AccountScreen(api: AdminApi, onBack: () -> Unit) {
             ) { Hint(it, isError = true) }
         }
 
-        AdminSection(strings.accountTitle) {
+        AdminSection(null) {
             InfoLine(strings.fieldEmail, email)
             InfoLine(strings.fieldRole, roleLabel(role))
             InfoLine(
@@ -107,17 +99,13 @@ fun AccountScreen(api: AdminApi, onBack: () -> Unit) {
             if (!passkeySupported) {
                 Hint(strings.passkeyUnsupported, isError = true)
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
+                ActionRow {
                     LabeledField(
                         label = strings.passkeyLabelField,
                         value = passkeyLabel,
                         onValueChange = { passkeyLabel = it },
                         hint = strings.passkeyLabelHint,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.widthIn(max = 360.dp),
                     )
                     Button(
                         enabled = !busy,
@@ -163,49 +151,43 @@ fun AccountScreen(api: AdminApi, onBack: () -> Unit) {
                                 color = StarTheme.colors.onSurfaceVariant,
                             )
                         }
-                        TextButton(
-                            enabled = !busy,
-                            colors = ButtonDefaults.textButtonColors(contentColor = StarTheme.colors.error),
-                            onClick = {
-                                busy = true
-                                error = null
-                                notice = null
-                                scope.launch {
-                                    runSuspendCatching { api.deletePasskey(pk.credentialId) }
-                                        .onSuccess {
-                                            notice = strings.passkeyDeleted
-                                            reloadPasskeys()
-                                        }
-                                        .onFailure { error = it.message }
-                                    busy = false
-                                }
-                            },
-                        ) { Text(strings.deleteAction, style = StarTheme.typography.caption) }
+                        DestructiveAction(strings.deleteAction, pk.label.ifBlank { "Passkey" }, !busy) {
+                            busy = true
+                            error = null
+                            notice = null
+                            scope.launch {
+                                runSuspendCatching { api.deletePasskey(pk.credentialId) }
+                                    .onSuccess {
+                                        notice = strings.passkeyDeleted
+                                        reloadPasskeys()
+                                    }
+                                    .onFailure { error = it.message }
+                                busy = false
+                            }
+                        }
                     }
                 }
             }
         }
 
         AdminSection(strings.changePasswordTitle) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-                verticalAlignment = Alignment.Bottom,
-            ) {
+            FormGrid(2, minWidth = 210.dp) { width ->
                 LabeledField(
                     label = strings.currentPasswordLabel,
                     value = currentPassword,
                     onValueChange = { currentPassword = it },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.width(width),
                     isSecret = true,
                 )
                 LabeledField(
                     label = strings.newPasswordLabel,
                     value = newPassword,
                     onValueChange = { newPassword = it },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.width(width),
                     isSecret = true,
                 )
+            }
+            ActionRow {
                 Button(
                     enabled = !busy && currentPassword.isNotBlank() && newPassword.isNotBlank(),
                     onClick = {
@@ -233,16 +215,12 @@ fun AccountScreen(api: AdminApi, onBack: () -> Unit) {
         AdminSection(strings.totpTitle) {
             if (totpEnabled) {
                 Hint(strings.totpDisableHint)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
+                ActionRow {
                     LabeledField(
                         label = strings.passwordLabel,
                         value = totpPassword,
                         onValueChange = { totpPassword = it },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.widthIn(max = 360.dp),
                         isSecret = true,
                     )
                     Button(
@@ -286,16 +264,12 @@ fun AccountScreen(api: AdminApi, onBack: () -> Unit) {
                 } else {
                     InfoLine(strings.totpSecretLabel, pending.secret, labelWidth = 120.dp)
                     InfoLine(strings.totpUriLabel, pending.otpauthUri, labelWidth = 120.dp)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
+                    ActionRow {
                         LabeledField(
                             label = strings.totpCodeLabel,
                             value = totpCode,
                             onValueChange = { totpCode = it.filter { c -> c.isDigit() } },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.widthIn(max = 360.dp),
                         )
                         Button(
                             enabled = !busy && totpCode.isNotBlank(),

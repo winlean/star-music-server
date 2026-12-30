@@ -1,10 +1,7 @@
 package com.zxhhyj.starmusic.admin
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -36,22 +33,8 @@ fun SecurityScreen(api: AdminApi) {
     var activeTab by remember { mutableStateOf(SecurityTab.Guard) }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = adaptiveContentHorizontalPadding, vertical = StarTheme.spacing.md),
-        ) {
-            ChoiceChips(
-                options = listOf(
-                    SecurityTab.Guard.name to s.tabGuard,
-                    SecurityTab.Audit.name to s.tabAudit,
-                ),
-                selected = activeTab.name,
-                onSelect = { name -> activeTab = SecurityTab.valueOf(name) },
-            )
-        }
-
+        PageHeader(s.navSecurity)
+        AdminTabs(listOf(s.tabGuard, s.tabAudit), activeTab.ordinal, onSelect = { activeTab = SecurityTab.entries[it] })
         when (activeTab) {
             SecurityTab.Guard -> GuardPolicyTab(api)
             SecurityTab.Audit -> AuditScreen(api)
@@ -124,17 +107,22 @@ private fun GuardPolicyTab(api: AdminApi) {
             ToggleRow(s.guardEmergency, draft.emergency, { draft = draft.copy(emergency = it) }, editable)
             Hint(s.guardHelp, isError = draft.emergency)
             ToggleRow(s.guardAuto, draft.automatic, { draft = draft.copy(automatic = it) }, editable)
-            ToggleRow(s.guardRegister, draft.registration, { draft = draft.copy(registration = it) }, editable)
-            ToggleRow(s.guardSend, draft.mail, { draft = draft.copy(mail = it) }, editable)
-            ToggleRow(s.guardUpload, draft.uploads, { draft = draft.copy(uploads = it) }, editable)
-            ToggleRow(s.guardDownload, draft.downloads, { draft = draft.copy(downloads = it) }, editable)
+            DividerLine()
+            ActionRow {
+                ToggleRow(s.guardRegister, draft.registration, { draft = draft.copy(registration = it) }, editable)
+                ToggleRow(s.guardSend, draft.mail, { draft = draft.copy(mail = it) }, editable)
+                ToggleRow(s.guardUpload, draft.uploads, { draft = draft.copy(uploads = it) }, editable)
+                ToggleRow(s.guardDownload, draft.downloads, { draft = draft.copy(downloads = it) }, editable)
+            }
         }
         AdminSection(s.guardBudget) {
             if (editable) {
-                NumberField(s.guardMinute, minute, { minute = it }, 220.dp)
-                NumberField(s.guardHour, hour, { hour = it }, 220.dp)
-                NumberField(s.guardDay, day, { day = it }, 220.dp)
-                NumberField(s.guardWarn, percent, { percent = it }, 220.dp)
+                FormGrid(4, minWidth = 148.dp) { width ->
+                    NumberField(s.guardMinute, minute, { minute = it }, width)
+                    NumberField(s.guardHour, hour, { hour = it }, width)
+                    NumberField(s.guardDay, day, { day = it }, width)
+                    NumberField(s.guardWarn, percent, { percent = it }, width)
+                }
             } else {
                 InfoLine(s.guardMinute, minute)
                 InfoLine(s.guardHour, hour)
@@ -145,25 +133,27 @@ private fun GuardPolicyTab(api: AdminApi) {
             if (stale) Hint(s.guardConflict, isError = true)
             error?.let { Hint(it, isError = true) }
             if (policy == data.policy) notice?.let { Hint(it) }
-            if (api.canManageAdmins) {
-                Button(enabled = editable && policy.valid() && policy != data.policy, onClick = {
-                    busy = true
-                    notice = null
-                    scope.launch {
-                        runSuspendCatching { api.saveSecurity(policy) }.onSuccess {
-                            snapshot = it
-                            editKey++
-                            notice = s.guardSaved
-                            error = null
-                        }.onFailure {
-                            error = if ((it as? AdminApiException)?.status == 409) s.guardConflict else it.message ?: s.loadFailed
+            ActionRow {
+                if (api.canManageAdmins) {
+                    Button(enabled = editable && policy.valid() && policy != data.policy, onClick = {
+                        busy = true
+                        notice = null
+                        scope.launch {
+                            runSuspendCatching { api.saveSecurity(policy) }.onSuccess {
+                                snapshot = it
+                                editKey++
+                                notice = s.guardSaved
+                                error = null
+                            }.onFailure {
+                                error = if ((it as? AdminApiException)?.status == 409) s.guardConflict else it.message ?: s.loadFailed
+                            }
+                            busy = false
                         }
-                        busy = false
-                    }
-                }) { Text(s.saveAction) }
-            }
-            TextButton(enabled = !busy, onClick = { scope.launch { reload(true) } }) {
-                Text(if (policy != data.policy) s.guardReset else s.refreshAction)
+                    }) { Text(s.saveAction) }
+                }
+                TextButton(enabled = !busy, onClick = { scope.launch { reload(true) } }) {
+                    Text(if (policy != data.policy) s.guardReset else s.refreshAction)
+                }
             }
         }
     }
