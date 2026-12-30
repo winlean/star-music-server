@@ -53,6 +53,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "star-music-server"
 
+enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
+
 include(":api")
 include(":auth")
 include(":billing")
