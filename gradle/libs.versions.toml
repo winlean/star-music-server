@@ -59,7 +59,7 @@ taglibVersion = "0.1.0-SNAPSHOT"
 # 桥接 SDK（winlean/maven-repo 快照）
 starMusicSdk = "0.1.0-SNAPSHOT"
 # level K2 编译期分析与证明内核
-level = "0.1.0-alpha.1"
+level = "0.1.0-alpha.2"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
@@ -163,4 +163,3 @@ level = { id = "com.zxhhyj.level", version.ref = "level" }
 composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
 composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlinSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
-
