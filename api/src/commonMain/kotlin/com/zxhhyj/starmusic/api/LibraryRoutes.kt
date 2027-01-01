@@ -46,6 +46,8 @@ fun Application.libraryModule(
     today: () -> String,
     /** 封面地址签发；为 null 时不返回封面字段。 */
     coverUrls: (suspend (userId: String, trackId: String) -> String?)? = null,
+    /** 直接基于已查出的 [Track] 签发封面地址，避免分页响应逐条回表 N+1 查询。 */
+    trackCoverUrl: (suspend (Track) -> String?)? = null,
 ) {
     installApiPlugins()
 
@@ -58,14 +60,23 @@ fun Application.libraryModule(
                     cursor = call.request.queryParameters["cursor"],
                     limit = call.request.queryParameters["limit"]?.toIntOrNull(),
                 )
-                call.respond(TrackListResponse(rows.map { track -> track.toDto(coverUrls?.invoke(userId, track.id)) }, next))
+                call.respond(
+                    TrackListResponse(
+                        rows.map { track ->
+                            val cover = if (trackCoverUrl != null) trackCoverUrl(track) else coverUrls?.invoke(userId, track.id)
+                            track.toDto(cover)
+                        },
+                        next,
+                    ),
+                )
             }
 
             get("/tracks/{id}") {
                 val userId = call.requireUser(auth)
                 val id = requireNotNull(call.parameters["id"]) { "missing id" }
                 val track = service.track(userId, id)
-                call.respond(track.toDto(coverUrls?.invoke(userId, track.id)))
+                val cover = if (trackCoverUrl != null) trackCoverUrl(track) else coverUrls?.invoke(userId, track.id)
+                call.respond(track.toDto(cover))
             }
 
             delete("/tracks/{id}") {

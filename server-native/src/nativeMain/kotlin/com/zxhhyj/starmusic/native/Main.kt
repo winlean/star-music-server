@@ -295,7 +295,7 @@ private fun runApi(config: ServerConfig, db: ServerDatabase) {
             auth = service,
             nowMillis = { epochMillis() },
             today = { isoDateOf(epochMillis()) },
-            coverUrls = { userId, trackId -> coverTransfer?.coverUrl(userId, trackId) },
+            trackCoverUrl = { track -> coverTransfer?.coverUrl(track) },
         )
         val orderService = OrderService(
             plans = libraryPlans,
@@ -323,7 +323,7 @@ private fun runApi(config: ServerConfig, db: ServerDatabase) {
             auth = service,
             nowMillis = { epochMillis() },
             newId = { Base64Url.encode(SecureRandomSource.bytes(16)) },
-            coverUrls = { userId, trackId -> coverTransfer?.coverUrl(userId, trackId) },
+            trackCoverUrl = { track -> coverTransfer?.coverUrl(track) },
         )
 
         // 媒体字节统一由 data 角色处理；控制面仅签发本站取流地址。

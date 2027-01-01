@@ -231,10 +231,10 @@ class TransferService(
     }
 
     /**
-     * 封面地址。没有封面返回 null；封面不属于套餐能力，任何套餐都能拿到。
+     * 封面地址（已有 [Track] 时直接签发，避免曲目列表 / 搜索接口每首歌回表查一次库）。
+     * 没有封面返回 null；封面不属于套餐能力，任何套餐都能拿到。
      */
-    suspend fun coverUrl(userId: String, trackId: String): String? {
-        val track = tracks.find(userId, trackId) ?: return null
+    suspend fun coverUrl(track: Track): String? {
         if (track.coverKey == null) return null
         // 票据按天量化：同一天内生成的封面 URL 完全一致，客户端缓存才有意义。
         // 每张票有效期 24–48 小时，过期后 URL 换新，客户端自然重新拉一次。
@@ -249,6 +249,14 @@ class TransferService(
                 expiresAtMillis = expiresAt,
             ),
         )
+    }
+
+    /**
+     * 封面地址。没有封面返回 null；封面不属于套餐能力，任何套餐都能拿到。
+     */
+    suspend fun coverUrl(userId: String, trackId: String): String? {
+        val track = tracks.find(userId, trackId) ?: return null
+        return coverUrl(track)
     }
 
     /** 下载原文件。 */

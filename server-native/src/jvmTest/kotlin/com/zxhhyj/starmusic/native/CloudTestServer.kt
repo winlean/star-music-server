@@ -71,8 +71,8 @@ internal class CloudTestServer(private val origin: String, private val now: () -
             nowMillis = now,
         )
         authModule(auth, codeSender = CodeSender { email, _, code -> codes[email] = code })
-        libraryModule(library, auth, now, { DAY }, transfer::coverUrl)
-        libraryExtrasModule(library, auth, now, { UUID.randomUUID().toString() }, transfer::coverUrl)
+        libraryModule(library, auth, now, { DAY }, trackCoverUrl = transfer::coverUrl)
+        libraryExtrasModule(library, auth, now, { UUID.randomUUID().toString() }, trackCoverUrl = transfer::coverUrl)
         transferModule(transfer, auth, { DAY }, BalancedDeliveryUrls(nodes, tickets, delivery))
         mediaGrantModule(auth, nodes)
         uploadModule(

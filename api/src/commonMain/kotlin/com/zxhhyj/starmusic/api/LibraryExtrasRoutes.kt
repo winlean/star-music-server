@@ -16,6 +16,7 @@ import com.zxhhyj.starmusic.auth.AuthService
 import com.zxhhyj.starmusic.library.LibraryService
 import com.zxhhyj.starmusic.library.PlayEvent
 import com.zxhhyj.starmusic.library.Playlist
+import com.zxhhyj.starmusic.library.Track
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.request.receive
@@ -41,6 +42,7 @@ fun Application.libraryExtrasModule(
     nowMillis: () -> Long,
     newId: () -> String,
     coverUrls: (suspend (userId: String, trackId: String) -> String?)? = null,
+    trackCoverUrl: (suspend (Track) -> String?)? = null,
 ) {
     installApiPlugins()
 
@@ -54,7 +56,10 @@ fun Application.libraryExtrasModule(
                     query = call.request.queryParameters["q"],
                     limit = call.request.queryParameters["limit"]?.toIntOrNull(),
                 )
-                val tracks = rows.map { track -> track.toDto(coverUrls?.invoke(userId, track.id)) }
+                val tracks = rows.map { track ->
+                    val cover = if (trackCoverUrl != null) trackCoverUrl(track) else coverUrls?.invoke(userId, track.id)
+                    track.toDto(cover)
+                }
                 call.respond(SearchResponse(tracks))
             }
 

@@ -384,6 +384,25 @@ class TransferServiceTest {
         assertTrue(expiries.all { it > NOW })
     }
 
+    @Test
+    fun coverUrlFromTrackAvoidsRepositoryLookup() = runBlocking<Unit> {
+        val track = Track("t1", "u1", "u/u1/t1.mp3", "Song", null, null, null, 10, "audio/mpeg", NOW, "u/u1/t1.cover")
+        val noCover = track.copy(id = "t2", coverKey = null)
+        // Repository intentionally empty: coverUrl(track) must not query tracks.find().
+        val emptyTracks = InMemoryTrackRepository()
+        val service = TransferService(
+            tracks = emptyTracks,
+            uploads = InMemoryUploadRepository(emptyTracks, InMemoryQuotaRepository()),
+            quotas = InMemoryQuotaRepository(),
+            plans = InMemoryPlanRepository(),
+            catalog = FakeCatalog(),
+            delivery = DeliveryUrlFactory { grant -> "https://star.test/c?track=${grant.trackId}" },
+            nowMillis = { NOW },
+        )
+        assertEquals("https://star.test/c?track=t1", service.coverUrl(track))
+        assertNull(service.coverUrl(noCover))
+    }
+
     /** 真实容器类型与时长来自探测结果，而不是硬编码 audio/mpeg。 */
     @Test
     fun storesDetectedMimeAndDuration() = runBlocking<Unit> {
